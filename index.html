@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F5F2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kitaplığım">
+<title>Kitaplığım</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ANA EKRAN -->
+<section id="v-list" class="view active">
+  <header class="top">
+    <h1>Kitaplığım</h1>
+    <button class="icon-btn" data-act="open-settings" aria-label="Yedekle ve aktar">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+    </button>
+  </header>
+  <div class="stats" id="stats"></div>
+  <label class="search">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="search" placeholder="Kitap, yazar, raf veya ISBN ara" aria-label="Ara" autocomplete="off">
+  </label>
+  <div class="pills" id="pills" role="tablist">
+    <button data-filter="all" class="on">Tümü</button>
+    <button data-filter="unread">Okunmadı</button>
+    <button data-filter="reading">Okuyorum</button>
+    <button data-filter="read">Okundu</button>
+  </div>
+  <ul class="books" id="books"></ul>
+  <div class="empty" id="empty" hidden>
+    <p>Henüz kitap yok.</p>
+    <p class="muted">Barkod okutarak, elle ekleyerek ya da bir liste dosyasını içe aktararak başlayın.</p>
+  </div>
+  <footer class="dock">
+    <button class="btn-primary big" data-act="scan-single">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+      Barkod Okut
+    </button>
+    <button class="icon-btn dark" data-act="open-menu" aria-label="Diğer ekleme yolları">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </footer>
+</section>
+
+<!-- TARAMA (tekli + toplu) -->
+<section id="v-scan" class="view dark-view">
+  <div class="cam">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="frame" id="frame"><div class="laser"></div></div>
+    <button class="icon-btn glass close" data-act="close-scan" aria-label="Kapat">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="cam-title" id="cam-title">Barkod okut</div>
+    <p class="cam-hint" id="cam-hint">Kitabın arkasındaki barkodu çerçeveye getirin</p>
+    <button class="link-light" data-act="manual-isbn">ISBN'yi elle yaz</button>
+  </div>
+  <div class="sheet" id="sheet"></div>
+</section>
+
+<!-- KİTAP EKLE / DETAY -->
+<section id="v-edit" class="view">
+  <header class="nav">
+    <button class="link" data-act="back">‹ Kitaplığım</button>
+    <button class="link strong" data-act="save-book">Kaydet</button>
+  </header>
+  <form id="edit-form" class="edit" autocomplete="off"></form>
+</section>
+
+<!-- AYARLAR / YEDEK -->
+<section id="v-settings" class="view">
+  <header class="nav"><button class="link" data-act="back">‹ Kitaplığım</button></header>
+  <div class="pad">
+    <h1>Yedekle ve aktar</h1>
+    <h2 class="cap">BAŞKA TELEFONA KOPYALA</h2>
+    <div class="group">
+      <button class="row-btn" data-act="export">
+        <span class="t">Listeyi dışa aktar</span>
+        <span class="s">kitaplarim.json dosyası oluşur; AirDrop, WhatsApp veya e-postayla gönderin</span>
+      </button>
+      <label class="row-btn">
+        <span class="t">Dosyadan içe aktar</span>
+        <span class="s">Başka telefondan ya da Claude'dan gelen dosyayı seçin</span>
+        <input type="file" id="import-file" accept=".json,application/json,text/plain" hidden>
+      </label>
+    </div>
+    <h2 class="cap">İÇE AKTARIRKEN</h2>
+    <div class="seg two" id="import-mode">
+      <button type="button" data-mode="merge" class="on">Birleştir</button>
+      <button type="button" data-mode="replace">Tamamen değiştir</button>
+    </div>
+    <p class="muted small">Birleştir: aynı kitap tekrar eklenmez; okuma durumu farklıysa daha ileri olan (Okundu › Okuyorum › Okunmadı) korunur, okuma günlükleri birleşir.</p>
+    <h2 class="cap">BAKIM</h2>
+    <div class="group">
+      <button class="row-btn" data-act="fill-missing">
+        <span class="t">Eksik kitap bilgilerini tamamla</span>
+        <span class="s" id="missing-info">İnternetten ad, yazar ve sayfa sayısı aranır</span>
+      </button>
+    </div>
+    <div class="note-box" id="backup-info"></div>
+    <p class="muted small center" id="version"></p>
+  </div>
+</section>
+
+<!-- İÇE AKTARMA ÖNİZLEME -->
+<section id="v-import" class="view">
+  <header class="nav"><button class="link" data-act="open-settings">‹ Yedekle ve aktar</button></header>
+  <div class="pad flex-col">
+    <h1>İçe aktarma önizlemesi</h1>
+    <p class="muted" id="imp-file"></p>
+    <div class="stats" id="imp-stats"></div>
+    <ul class="mini" id="imp-list"></ul>
+    <p class="muted small">ISBN'siz kitaplar kitapçıda kitap adı ve yazarla eşleştirilir.</p>
+    <div class="actions">
+      <button class="btn-ghost" data-act="open-settings">İptal</button>
+      <button class="btn-primary grow" data-act="do-import" id="imp-go">Ekle</button>
+    </div>
+  </div>
+</section>
+
+<!-- MENÜ -->
+<div class="overlay" id="menu" hidden>
+  <div class="menu-card" role="dialog" aria-label="Ekleme yolları">
+    <button data-act="scan-batch"><b>Toplu tarama</b><span>Raftaki kitapları arka arkaya okutun</span></button>
+    <button data-act="add-manual"><b>Elle ekle</b><span>Barkodu olmayan kitaplar için</span></button>
+    <button data-act="open-settings"><b>Dosyadan içe aktar / yedekle</b><span>Claude'dan gelen liste, başka telefon</span></button>
+    <button class="cancel" data-act="close-menu">Vazgeç</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/zxing.min.js" defer></script>
+<script src="js/core.js" defer></script>
+<script src="js/db.js" defer></script>
+<script src="js/lookup.js" defer></script>
+<script src="js/scanner.js" defer></script>
+<script src="js/app.js" defer></script>
+</body>
+</html>
