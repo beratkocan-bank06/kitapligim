@@ -1,4 +1,4 @@
-/* Kitaplığım – ISBN ile kitap bilgisi (Google Books + Open Library)
+/* Kitaplığım – ISBN ile kitap bilgisi (Google Books + Open Library; v0.3.2: D&R + Kitapyurdu aracısı)
  * v0.1.1: sonuç durumu döner → {status:'found'|'notfound'|'error'|'offline', info, detail} */
 (function () {
   'use strict';
@@ -55,5 +55,43 @@
       return { status: errs.length ? 'error' : 'notfound', info: null, detail: errs.join('; ') };
     });
   }
-  self.Lookup = { lookupIsbn: lookupIsbn };
+  /* ---- v0.3.2: D&R / Kitapyurdu aracısı (Cloudflare Worker) ---- */
+  var ARACI = String(self.KITAPLIGIM_ARACI || 'https://kitap-araci.berat-kocan.workers.dev').replace(/\/+$/, '');
+  function araciVar() { return /^https:\/\//.test(ARACI); }
+  function toInfo(b) {
+    return { title: b.title || '', author: b.author || '', totalPages: b.pages || 0, cover: https(b.cover), publisher: b.publisher || '',
+      isbn: b.isbn || '', url: b.url || '', source: b.source || 'Kitapçı' };
+  }
+  /** ISBN ile kitapçıda ara → {status:'found'|'notfound'|'error'|'offline'|'off', info} */
+  function storeIsbn(isbn) {
+    if (!araciVar()) return Promise.resolve({ status: 'off', info: null });
+    if (!navigator.onLine) return Promise.resolve({ status: 'offline', info: null });
+    return withTimeout(fetch(ARACI + '/isbn/' + isbn), 20000).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.found && j.book) return { status: 'found', info: toInfo(j.book) };
+      return { status: j.ok ? 'notfound' : 'error', info: null, detail: (j.errors || []).join('; ') || j.error || '' };
+    }).catch(function (e) { return { status: 'error', info: null, detail: 'Kitapçı aracısı: ' + e.message }; });
+  }
+  /** Ad (+yazar) ile kitapçıda ara → {status, results:[info…]} */
+  function storeSearch(title, author) {
+    if (!araciVar()) return Promise.resolve({ status: 'off', results: [] });
+    if (!navigator.onLine) return Promise.resolve({ status: 'offline', results: [] });
+    var u = ARACI + '/ara?q=' + encodeURIComponent(title || '') + (author ? '&a=' + encodeURIComponent(author) : '');
+    return withTimeout(fetch(u), 30000).then(function (r) { return r.json(); }).then(function (j) {
+      var list = (j.results || []).map(toInfo);
+      return { status: list.length ? 'found' : (j.ok ? 'notfound' : 'error'), results: list, detail: (j.errors || []).join('; ') || j.error || '' };
+    }).catch(function (e) { return { status: 'error', results: [], detail: 'Kitapçı aracısı: ' + e.message }; });
+  }
+  /** Önce Google Books + Open Library, bulunamazsa D&R → Kitapyurdu */
+  function lookupAll(isbn) {
+    return lookupIsbn(isbn).then(function (res) {
+      if (res.status === 'found' || res.status === 'offline') return res;
+      return storeIsbn(isbn).then(function (s) {
+        if (s.status === 'found') return { status: 'found', info: s.info, fromStore: true };
+        if (s.status === 'off') return res;
+        var detail = [res.detail, s.detail].filter(Boolean).join('; ');
+        return { status: res.status === 'notfound' && s.status === 'notfound' ? 'notfound' : (res.status === 'error' || s.status === 'error' ? 'error' : 'notfound'), info: null, detail: detail };
+      });
+    });
+  }
+  self.Lookup = { lookupIsbn: lookupIsbn, lookupAll: lookupAll, storeIsbn: storeIsbn, storeSearch: storeSearch, araciVar: araciVar };
 })();

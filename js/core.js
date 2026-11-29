@@ -77,6 +77,62 @@
     });
     return out.sort(function (x, y) { return y.score - x.score; });
   }
+  /* ---------- Kitapçı sonucu ile eşleştirme (v0.3.2) ---------- */
+  function levRatio(a, b) {
+    if (a === b) return 1;
+    if (!a.length || !b.length) return 0;
+    var prev = [], cur = [], i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return 1 - prev[b.length] / Math.max(a.length, b.length);
+  }
+  /** Raf sırtındaki ad ile kitapçıdaki ad: parantez içi ekler atılır, alt küme kabul edilmez
+   *  ("Çözüm Bakanlığı" ≠ "Çözüm Bakanlığı ve Kaybolan Van Gogh"). */
+  function matchTitleSim(spine, cand) {
+    var a = norm(spine), b = norm(String(cand || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' '));
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    // seri numarası farklıysa (Unicorn Günlüğü 3 ≠ Unicorn Günlüğü 5) aynı kitap değildir
+    var na = (a.match(/\d+/g) || []).join(','), nb = (b.match(/\d+/g) || []).join(',');
+    var numCap = na && nb && na !== nb ? 0.5 : 1;
+    var A = a.split(' '), B = b.split(' '), setB = {}, inter = 0, seen = {};
+    B.forEach(function (t) { setB[t] = 1; });
+    A.forEach(function (t) { if (!seen[t]) { seen[t] = 1; if (setB[t]) inter++; } });
+    var jac = inter / (Object.keys(seen).length + Object.keys(setB).length - inter);
+    return Math.min(numCap, Math.max(jac, levRatio(a, b)));
+  }
+  /** cands: aracıdan gelen sonuçlar (sırası kitapçının sırası).
+   *  → {cls:'ok'|'check'|'none', best, scores:[{i,title,author,score}]} */
+  function classifyMatch(spine, cands) {
+    cands = cands || [];
+    var scored = cands.map(function (c, i) {
+      var t = matchTitleSim(spine.title, c.title), am = authorMatches(spine.author, c.author);
+      return { i: i, title: t, author: am, score: t + (am === true ? 0.2 : am === false ? -0.3 : 0) - i * 0.001 };
+    }).sort(function (x, y) { return y.score - x.score; });
+    var top = scored[0];
+    if (!top || top.title < 0.55 || (top.author === false && top.title < 0.9)) return { cls: 'none', best: -1, scores: scored };
+    var ok = top.title >= 0.92 && (top.author === true || (top.author === null && top.title === 1));
+    return { cls: ok ? 'ok' : 'check', best: top.i, scores: scored };
+  }
+  /** Seçilen kitapçı sonucunu kitaba uygula: raf ve sahip korunur, var olan değerler ezilmez. */
+  function applyMatch(book, cand, books) {
+    var b = JSON.parse(JSON.stringify(book));
+    var isbn = cand.isbn && toIsbn13(cand.isbn);
+    var taken = isbn && (books || []).some(function (x) { return x.id !== b.id && x.isbn === isbn; });
+    if (isbn && !b.isbn && !taken) b.isbn = isbn;
+    if (cand.title && (!b.title || matchTitleSim(b.title, cand.title) >= 0.92)) b.title = String(cand.title).replace(/\s*\((?:[^)]*(?:klasik|dizi|seri|set|kapak|baskı)[^)]*)\)\s*$/i, '').trim() || b.title;
+    if (!b.author && cand.author) b.author = cand.author;
+    if (!b.cover && cand.cover) b.cover = String(cand.cover).replace(/^http:/, 'https:');
+    if (!b.totalPages && cand.pages) b.totalPages = +cand.pages || 0;
+    if (!b.publisher && cand.publisher) b.publisher = cand.publisher;
+    b.infoSource = cand.source || b.infoSource || '';
+    b.needsInfo = !b.title;
+    return { book: sanitize(b), isbnTaken: !!taken };
+  }
   /** Türkçe iyelik: Berat'ın, Aslı'nın, Ayça'nın, Umut'un, Gönül'ün */
   function possessive(name) {
     name = String(name || '').trim();
@@ -225,6 +281,8 @@
       addedAt: typeof b.addedAt === 'string' ? b.addedAt : now,
       updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : now,
       needsInfo: !!b.needsInfo,
+      publisher: String(b.publisher || '').trim().slice(0, 120),
+      infoSource: String(b.infoSource || '').slice(0, 40),
       reads: reads
     };
   }
@@ -621,6 +679,6 @@
     newHouseCode: newHouseCode, formatHouseCode: formatHouseCode, parseHouseCode: parseHouseCode,
     sanitizeWish: sanitizeWish, newWish: newWish, findWishes: findWishes, wishInHouse: wishInHouse, searchByTitle: searchByTitle,
     yearStats: yearStats, goalProgress: goalProgress, weekStart: weekStart, addDays: addDays, weekly: weekly, feed: feed, relDay: relDay,
-    missingInfo: missingInfo, dailyGoalOf: dailyGoalOf, dailyWeek: dailyWeek, weekScores: weekScores, dailyMessage: dailyMessage
+    missingInfo: missingInfo, matchTitleSim: matchTitleSim, classifyMatch: classifyMatch, applyMatch: applyMatch, dailyGoalOf: dailyGoalOf, dailyWeek: dailyWeek, weekScores: weekScores, dailyMessage: dailyMessage
   };
 });

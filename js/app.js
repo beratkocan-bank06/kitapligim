@@ -1,7 +1,7 @@
 /* Kitaplığım v0.2 – arayüz */
 (function () {
   'use strict';
-  var C = self.Core, VERSION = '0.3.1';
+  var C = self.Core, VERSION = '0.3.2';
   var LS_VIEW = 'kitapligim.view', LS_ME = 'kitapligim.me';
   var S = {
     books: [], people: C.DEFAULT_PEOPLE.slice(), view: null, me: null, wishes: [], goals: {}, goalYear: new Date().getFullYear(),
@@ -335,11 +335,11 @@
     var local = C.lookupLocal(S.books, isbn, null);
     if (local.kind === 'exact') { S.result = { isbn: isbn, kind: 'exact', book: local.book, copies: local.copies, wishes: C.findWishes(S.wishes, isbn, local.book) }; renderSheet(); return; }
     S.result = { isbn: isbn, kind: 'loading' }; renderSheet();
-    Lookup.lookupIsbn(isbn).then(function (res) {
+    Lookup.lookupAll(isbn).then(function (res) {
       if (!S.result || S.result.isbn !== isbn) return;
       var info = res.info, r = C.lookupLocal(S.books, isbn, info);
       var ws = C.findWishes(S.wishes, isbn, info);
-      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, lookup: res, wishes: ws,
+      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, lookup: res, wishes: ws, confirm: !!res.fromStore,
         draft: { title: info ? info.title : '', author: info ? info.author : '', status: 'unread', owner: ws.length ? ws[0].person : ownerDefault() } };
       renderSheet();
     });
@@ -347,6 +347,7 @@
   function lookupMsg(r) {
     var L = r.lookup || {};
     if (r.info) return 'Bilgiler ' + esc(r.info.source || 'internetten') + ' kaynağından geldi, düzeltebilirsin';
+    if (r.web && r.web.status === 'loading') return 'Kitapçılarda ad ile aranıyor…';
     if (L.status === 'notfound') return 'İnternette bu kitabın kaydı yok. Kapağı okutun: ad tüm evde aranır.';
     if (L.status === 'error') return 'Bilgi kaynaklarına ulaşılamadı (' + esc(L.detail || 'bağlantı') + '). Adı ve yazarı kapaktan okutun veya yazın.';
     return 'İnternet yok. Adı ve yazarı kapaktan okutun veya yazın.';
@@ -394,6 +395,19 @@
         bookInfo(s, s.isbn) + '<div class="muted small">Okutulan: ' + esc(r.info.title) + (r.info.author ? ' · ' + esc(r.info.author) : '') + ' · ISBN ' + C.formatIsbn(r.isbn) + '</div>' +
         '<div class="lbl">Kim okudu?</div>' + whoReadHtml(s) +
         '<div class="actions"><button class="btn-ghost" data-act="add-anyway">Yeni kitap ekle</button><button class="btn-dark" data-act="next-code">Sonraki barkod</button></div>';
+    } else if (r.confirm && r.info) {
+      var ci = r.info, cd = r.draft, cBuy = r.wishes && r.wishes.length ? r.wishes[0].person : null;
+      h += '<div class="banner maybe">' + ICON.q + '<div><b>' + esc(ci.source) + '’da bulundu – bu kitap mı?</b><span>' +
+        (r.lookup && r.lookup.fromStore ? 'Google Books ve Open Library’de kaydı yoktu' : 'Kapaktan okunan adla arandı') + '</span></div></div>' + wishBanner(r) + titleMatchBanner(r) +
+        '<div class="binfo">' + coverHtml(ci, true) + '<div><div class="t">' + esc(ci.title) + '</div><div class="a">' + esc(ci.author) + '</div>' +
+        '<div class="i">' + esc([ci.publisher, ci.totalPages ? ci.totalPages + ' sayfa' : ''].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="i">ISBN ' + C.formatIsbn(r.isbn) + '</div></div></div>' +
+        '<div class="lbl">Kimin kitabı?</div>' + ownerSeg(cd.owner, 'data-draft-owner') +
+        '<div class="lbl">' + esc(name(rdr)) + ' için durum</div>' + seg(cd.status, 'data-draft-status') +
+        (cBuy ? '<button class="btn-primary" data-act="buy-wish">Satın aldım – ' + esc(C.possessive(name(cd.owner))) + ' kitaplığına ekle</button>'
+          : '<button class="btn-primary" data-act="add-draft">Evet, kitaplığa ekle</button>') +
+        '<div class="actions"><button class="btn-ghost grow" data-act="confirm-edit">Düzelterek ekle</button><button class="btn-ghost grow" data-act="confirm-no">' + (r.web && r.web.results.length ? 'Hayır, diğer sonuçlar' : 'Hayır, kapaktan oku') + '</button></div>' +
+        '<div class="actions"><button class="btn-ghost" data-act="next-code">Ekleme</button></div>';
     } else {
       var d = r.draft, info = r.info;
       var buyFor = r.wishes && r.wishes.length ? r.wishes[0].person : null;
@@ -406,6 +420,7 @@
         '<div class="muted small">ISBN ' + C.formatIsbn(r.isbn) + (info && info.totalPages ? ' · ' + info.totalPages + ' sayfa' : '') + '</div>' +
         '<div class="lbl">Kimin kitabı?</div>' + ownerSeg(d.owner, 'data-draft-owner') +
         '<div class="lbl">' + esc(name(rdr)) + ' için durum</div>' + seg(d.status, 'data-draft-status') +
+        webCandsHtml(r) +
         (!info ? '<div class="lbl">Kitapçı sitelerinde bak (Safari’de açılır)</div>' + storeLinks(r.isbn, d.title) : '') +
         (buyFor ? '<button class="btn-primary" data-act="buy-wish">Satın aldım – ' + esc(C.possessive(name(d.owner))) + ' kitaplığına ekle</button>' : '') +
         '<div class="actions"><button class="btn-ghost" data-act="next-code">Ekleme</button>' +
@@ -413,6 +428,31 @@
         (buyFor ? '' : '<button class="btn-primary grow" data-act="add-draft">' + (d.title ? 'Ekle' : 'Adsız ekle') + '</button>') + '</div>';
     }
     sh.innerHTML = h;
+  }
+  function webCandsHtml(r) {
+    var w = r.web; if (!w || r.info) return '';
+    if (w.status === 'loading') return '<div class="banner wait"><div><b>Kitapçılarda aranıyor…</b><span>D&amp;R, sonra Kitapyurdu · “' + esc(w.q) + '”</span></div></div>';
+    if (!w.results.length) return '<p class="muted small">' + (w.status === 'error' ? 'Kitapçılara ulaşılamadı.' : 'Kitapçılarda “' + esc(w.q) + '” bulunamadı.') + ' Bilgileri elle yazıp ekleyebilirsiniz.</p>';
+    return '<div class="lbl">Kitapçıda bulunanlar · birine dokunun</div><ul class="mini">' + w.results.slice(0, 4).map(function (c, i) {
+      return '<li><button type="button" class="cand" data-web-pick="' + i + '">' + coverHtml(c) + '<span class="bmeta"><span class="bt">' + esc(c.title) + '</span><span class="ba">' +
+        esc([c.author, c.publisher].filter(Boolean).join(' · ')) + '</span><span class="ba">' + esc(c.source) + '</span></span></button></li>';
+    }).join('') + '</ul>';
+  }
+  function webSearch(R) {
+    if (!Lookup.araciVar() || !R.draft.title) return;
+    var q = R.draft.title, a = R.draft.author;
+    R.web = { status: 'loading', q: q, results: [] };
+    Lookup.storeSearch(q, a).then(function (res) {
+      if (S.result !== R) return;
+      R.web = { status: res.status, q: q, results: res.results || [] };
+      if (current() === 'v-scan') renderSheet();
+    });
+  }
+  function pickWeb(i) {
+    var R = S.result, c = R && R.web && R.web.results[i]; if (!c) return;
+    R.info = Object.assign({}, c, { isbn: R.isbn }); R.confirm = true;
+    R.draft.title = c.title; R.draft.author = c.author;
+    renderSheet();
   }
   function draftFromInputs() {
     var r = S.result; if (!r || !r.draft) return;
@@ -423,7 +463,8 @@
   function addDraft() {
     draftFromInputs();
     var r = S.result, d = r.draft, rdr = reader();
-    var b = C.newBook({ isbn: r.isbn, title: d.title, author: d.author, owner: d.owner, totalPages: r.info ? r.info.totalPages : 0, cover: r.info ? r.info.cover : '' });
+    var b = C.newBook({ isbn: r.isbn, title: d.title, author: d.author, owner: d.owner, totalPages: r.info ? r.info.totalPages : 0, cover: r.info ? r.info.cover : '',
+      publisher: r.info ? r.info.publisher : '', infoSource: r.info ? r.info.source : '' });
     if (d.status !== 'unread') C.setStatus(C.readOf(b, rdr), d.status, b.totalPages);
     if (!b.title) b.needsInfo = true;
     var dup = b.title ? C.findDuplicate(S.books, b) : null;
@@ -456,12 +497,13 @@
     var b = C.newBook({ isbn: isbn, needsInfo: true, owner: S.batchOwner });
     if (S.batchStatus !== 'unread') C.setStatus(C.readOf(b, reader()), S.batchStatus);
     S.batch.unshift({ isbn: isbn, id: b.id, existed: false });
-    save(b).then(function () { renderSheet(); return Lookup.lookupIsbn(isbn); }).then(function (res) {
+    save(b).then(function () { renderSheet(); return Lookup.lookupAll(isbn); }).then(function (res) {
       var info = res && res.info, cur = info && findBook(b.id);
       if (!cur) return;
       cur = JSON.parse(JSON.stringify(cur));
       cur.title = cur.title || info.title; cur.author = cur.author || info.author;
       cur.totalPages = cur.totalPages || info.totalPages || 0; cur.cover = cur.cover || info.cover || '';
+      cur.publisher = cur.publisher || info.publisher || ''; cur.infoSource = cur.infoSource || info.source || '';
       cur.needsInfo = !cur.title;
       return save(cur).then(renderSheet);
     });
@@ -572,6 +614,7 @@
           var more = C.findWishes(S.wishes, null, { title: R.draft.title, author: R.draft.author });
           R.wishes = (R.wishes || []).concat(more.filter(function (w) { return !(R.wishes || []).some(function (x) { return x.id === w.id; }); }));
           if (R.wishes.length && !R.titleSearch.book) R.draft.owner = R.wishes[0].person;
+          if (!R.info && !R.titleSearch.book) webSearch(R);
         }
       }
       resumeScan(false);
@@ -590,7 +633,7 @@
   function handleWishScan(isbn) {
     var pid = wishPerson();
     S.result = { kind: 'loading', isbn: isbn }; renderSheet();
-    Lookup.lookupIsbn(isbn).then(function (res) {
+    Lookup.lookupAll(isbn).then(function (res) {
       var info = res.info, inHouse = C.lookupLocal(S.books, isbn, info);
       S.result = { kind: 'wish', isbn: isbn, info: info, lookup: res, inHouse: inHouse.kind === 'none' ? null : inHouse,
         dupWish: S.wishes.filter(function (w) { return w.person === pid && w.isbn === isbn; })[0] || null,
@@ -780,7 +823,7 @@
   function renderSettings() {
     var h = '';
     if (!Store.syncAvailable()) {
-      h = '<div class="note-box">Eşitleme henüz kurulmadı. Kurulduğunda evdeki tüm telefonlar aynı listeyi görür ve kitapçıda çapraz kontrol tüm evde yapılır. Kurulum: KURULUM.md › 6. bölüm.</div>';
+      h = '<div class="note-box">Eşitleme henüz kurulmadı. Kurulduğunda evdeki tüm telefonlar aynı listeyi görür ve kitapçıda çapraz kontrol tüm evde yapılır. Kurulum: KURULUM.md › 3. bölüm.</div>';
     } else if (Store.mode !== 'cloud') {
       h = '<div class="note-box">Bu telefon henüz bir eve bağlı değil. Evde ilk kez kuruyorsanız <b>Yeni ev oluştur</b>, başka telefon zaten kurduysa <b>Ev koduyla katıl</b> deyin.</div>' +
         '<div class="group"><button class="row-btn" data-act="house-create"><span class="t">Yeni ev oluştur</span><span class="s">Bu telefondaki kitaplar evin listesine yüklenir</span></button>' +
@@ -805,6 +848,9 @@
     }).join('') + '<button class="row-btn" data-act="person-add"><span class="t">+ Kişi ekle</span></button>';
     var missing = S.books.filter(function (b) { return b.isbn && (b.needsInfo || !b.title || !b.author || !b.totalPages); }).length;
     $('missing-info').textContent = missing ? missing + ' kitapta eksik bilgi var · internetten aranır' : 'Eksik bilgisi olan kitap yok';
+    var mj = S.match || matchLoad(), mcand = matchCandidates().length;
+    $('match-info').textContent = !Lookup.araciVar() ? 'Kitapçı aracısı kurulu değil' : mj ? 'Yarım kalan eşleştirme var (' + mj.label + ') · devam et' :
+      mcand ? mcand + ' kitabın ISBN’i yok · D&R ve Kitapyurdu’nda ad ve yazarla aranır' : 'ISBN’i eksik kitap yok';
     var mc = C.missingInfo(S.books).length;
     $('missing-count').textContent = mc ? mc + ' kitabın adı veya yazarı eksik · dosyayı Claude’a gönderin, dolu dosyayı içe aktarın' : 'Adı veya yazarı eksik kitap yok';
     DB.getMeta('lastBackup').then(function (lb) {
@@ -924,9 +970,13 @@
       newWishes.forEach(function (w) { Store.putWish(w); });
       var g = parsedAll.goals || {};
       Object.keys(g).forEach(function (pid) { Object.keys(g[pid] || {}).forEach(function (y) { if (!(S.goals[pid] && S.goals[pid][y])) Store.setGoal(pid, y, g[pid][y]); }); });
+      var noIsbn = P.plan.filter(function (p) { return p.kind === 'new-noisbn'; }).map(function (p) { return p.book.id; })
+        .filter(function (id) { var b = findBook(id); return b && !b.isbn && b.title; });
+      var shelfLbl = (P.books.filter(function (b) { return b.shelf; })[0] || {}).shelf || P.name;
       S.pending = null;
       toast(res.added + ' kitap eklendi' + (res.merged ? ', ' + res.merged + ' kitap birleştirildi' : ''), 3500);
-      S.filter = 'all'; renderList(); show('v-list');
+      S.filter = 'all'; renderList();
+      if (noIsbn.length && Lookup.araciVar() && S.importMode !== 'replace') matchStart(noIsbn, shelfLbl); else show('v-list');
     }).catch(function (e) { toast('İçe aktarılamadı: ' + e.message, 4000); });
   }
   function fillMissing() {
@@ -938,14 +988,196 @@
       if (i >= todo.length) { toast(fixed + ' / ' + todo.length + ' kitap tamamlandı', 3500); renderSettings(); return; }
       var b = JSON.parse(JSON.stringify(todo[i++]));
       $('missing-info').textContent = 'Aranıyor… ' + i + ' / ' + todo.length;
-      Lookup.lookupIsbn(b.isbn).then(function (res) {
+      Lookup.lookupAll(b.isbn).then(function (res) {
         var info = res.info; if (!info) return;
         var ch = false;
-        ['title', 'author', 'totalPages', 'cover'].forEach(function (k) { if (!b[k] && info[k]) { b[k] = info[k]; ch = true; } });
+        ['title', 'author', 'totalPages', 'cover', 'publisher'].forEach(function (k) { if (!b[k] && info[k]) { b[k] = info[k]; ch = true; } });
         b.needsInfo = !b.title;
         if (ch) { fixed++; return save(b); }
       }).then(next, next);
     })();
+  }
+
+  /* ================= RAF EŞLEŞTİRME (v0.3.2) ================= */
+  var LS_MATCH = 'kitapligim.match.v1', LS_MATCH_NO = 'kitapligim.matchNo.v1', MATCH_PAGE = 10, MATCH_PAR = 3;
+  function matchLoad() { try { return JSON.parse(lsGet(LS_MATCH) || 'null'); } catch (e) { return null; } }
+  function matchStore() { if (S.match) lsSet(LS_MATCH, JSON.stringify(S.match)); else try { localStorage.removeItem(LS_MATCH); } catch (e) {} }
+  function matchNoSet() { try { return JSON.parse(lsGet(LS_MATCH_NO) || '{}'); } catch (e) { return {}; } }
+  function matchCandidates() {
+    var no = matchNoSet();
+    return S.books.filter(function (b) { return !b.isbn && b.title && !no[b.id]; });
+  }
+  function matchStart(ids, label) {
+    if (!Lookup.araciVar()) { toast('Kitapçı aracısı kurulu değil'); return; }
+    S.match = { ids: ids, label: label || '', res: {}, startedAt: new Date().toISOString() };
+    matchStore(); S.matchView = 'summary'; renderMatch(); show('v-match'); matchRun();
+  }
+  function matchOpen() {
+    if (!S.match) S.match = matchLoad();
+    if (!S.match) {
+      var c = matchCandidates();
+      if (!c.length) { toast('ISBN’i eksik kitap yok'); return; }
+      var shelves = {}; c.forEach(function (b) { if (b.shelf) shelves[b.shelf] = 1; });
+      var ks = Object.keys(shelves);
+      return matchStart(c.map(function (b) { return b.id; }), ks.length === 1 ? ks[0] : c.length + ' kitap');
+    }
+    S.matchView = 'summary'; renderMatch(); show('v-match'); matchRun();
+  }
+  function matchCounts() {
+    var M = S.match, n = { total: M.ids.length, done: 0, ok: 0, check: 0, none: 0, err: 0, saved: 0, okLeft: 0, checkLeft: 0 };
+    M.ids.forEach(function (id) {
+      var r = M.res[id]; if (!r) return;
+      n.done++; n[r.cls] = (n[r.cls] || 0) + 1;
+      if (r.dec === 'yes') n.saved++;
+      if (r.cls === 'ok' && !r.dec) n.okLeft++;
+      if (r.cls === 'check' && !r.dec) n.checkLeft++;
+    });
+    return n;
+  }
+  function matchRun() {
+    var M = S.match; if (!M || S.matchRunning) return;
+    S.matchRunning = true;
+    var queue = M.ids.filter(function (id) { return !M.res[id] || M.res[id].cls === 'err'; });
+    queue.forEach(function (id) { if (M.res[id] && M.res[id].cls === 'err') delete M.res[id]; });
+    var active = 0, lastRender = 0;
+    function paint(force) {
+      var now = Date.now();
+      if (current() === 'v-match' && (force || now - lastRender > 400)) { lastRender = now; renderMatch(); }
+    }
+    function next() {
+      if (S.match !== M) { S.matchRunning = false; return; }
+      if (!queue.length) { if (!active) { S.matchRunning = false; S.matchNow = ''; matchStore(); paint(true); } return; }
+      var id = queue.shift(), b = findBook(id);
+      if (!b || b.isbn || !b.title) { M.res[id] = { cls: 'skip' }; return next(); }
+      active++; S.matchNow = b.title; paint();
+      Lookup.storeSearch(b.title, b.author).then(function (res) {
+        if (res.status === 'error' || res.status === 'offline') { M.res[id] = { cls: 'err', why: res.detail || res.status }; return; }
+        var cands = (res.results || []).slice(0, 5).map(function (c) {
+          return { source: c.source, title: c.title, author: c.author, publisher: c.publisher, isbn: c.isbn, pages: c.totalPages, cover: c.cover };
+        });
+        var m = C.classifyMatch({ title: b.title, author: b.author }, cands);
+        M.res[id] = { cls: m.cls, best: m.best, cands: cands, pre: m.cls === 'check' && m.scores[0] && m.scores[0].title >= 0.8 && m.scores[0].author !== false };
+      }).catch(function (e) { M.res[id] = { cls: 'err', why: e.message }; })
+        .then(function () { active--; matchStore(); paint(); next(); });
+    }
+    if (!queue.length) { S.matchRunning = false; paint(true); return; }
+    for (var i = 0; i < MATCH_PAR; i++) next();
+  }
+  function matchApply(ids) {
+    var M = S.match, changed = [], taken = 0;
+    var all = S.books.slice();
+    ids.forEach(function (id) {
+      var r = M.res[id], b = all.filter(function (x) { return x.id === id; })[0];
+      if (!r || !b || r.best < 0 || !r.cands[r.best]) return;
+      var out = C.applyMatch(b, r.cands[r.best], all);
+      if (out.isbnTaken) taken++;
+      out.book.updatedAt = new Date().toISOString();
+      all = all.map(function (x) { return x.id === id ? out.book : x; });
+      changed.push(out.book); r.dec = 'yes';
+    });
+    matchStore();
+    if (!changed.length) return Promise.resolve(0);
+    return Store.writeMany(all, changed, false).then(function () {
+      if (taken) toast(taken + ' kitabın ISBN’i evde başka bir kitapta zaten var; ona ISBN yazılmadı, diğer bilgiler eklendi.', 5000);
+      return changed.length;
+    });
+  }
+  function matchOkAll() {
+    var M = S.match, ids = M.ids.filter(function (id) { var r = M.res[id]; return r && r.cls === 'ok' && r.dec !== 'no' && r.dec !== 'yes'; });
+    matchApply(ids).then(function (n) { toast(n + ' kitap kitapçı bilgisiyle güncellendi'); S.matchView = 'summary'; renderMatch(); })
+      .catch(function (e) { toast('Kaydedilemedi: ' + e.message, 4000); });
+  }
+  function matchPageIds() {
+    var M = S.match;
+    return M.ids.filter(function (id) { var r = M.res[id]; return r && r.cls === 'check' && !r.dec; }).slice(0, MATCH_PAGE);
+  }
+  function matchToggle(id, v) {
+    var r = S.match.res[id]; if (!r) return;
+    if (S.matchView === 'ok') { r.dec = v === 'yes' ? null : 'no'; matchStore(); renderMatch(); return; }
+    S.matchSel = S.matchSel || {};
+    S.matchSel[id] = v === 'yes'; renderMatch();
+  }
+  function matchPickEdition(id, i) {
+    var r = S.match.res[id]; if (!r) return;
+    if (i < 0) { S.matchSel = S.matchSel || {}; S.matchSel[id] = false; }
+    else { r.best = i; S.matchSel = S.matchSel || {}; S.matchSel[id] = true; }
+    S.matchOpenRow = null; matchStore(); renderMatch();
+  }
+  function matchSavePage() {
+    var M = S.match, ids = matchPageIds(), sel = S.matchSel || {}, yes = [], no = matchNoSet();
+    ids.forEach(function (id) {
+      var on = sel[id] !== undefined ? sel[id] : !!M.res[id].pre;
+      if (on) yes.push(id); else { M.res[id].dec = 'no'; no[id] = 1; }
+    });
+    lsSet(LS_MATCH_NO, JSON.stringify(no));
+    matchApply(yes).then(function (n) {
+      S.matchSel = null; S.matchOpenRow = null;
+      toast(n + ' kitap kaydedildi');
+      if (!matchPageIds().length) S.matchView = 'summary';
+      renderMatch(); window.scrollTo(0, 0);
+    }).catch(function (e) { toast('Kaydedilemedi: ' + e.message, 4000); });
+  }
+  function matchRetry() { matchRun(); renderMatch(); }
+  function matchFinish() {
+    var M = S.match, no = matchNoSet();
+    M.ids.forEach(function (id) { var r = M.res[id]; if (r && r.cls === 'none') no[id] = 1; });
+    lsSet(LS_MATCH_NO, JSON.stringify(no));
+    S.match = null; matchStore(); renderList(); show('v-list');
+  }
+  function mBar(n) {
+    var p = function (k) { return n.total ? (n[k] || 0) / n.total * 100 : 0; };
+    return '<div class="mbar" role="img" aria-label="' + n.done + ' / ' + n.total + ' kitap"><i class="g" style="width:' + p('ok') + '%"></i><i class="o" style="width:' + p('check') + '%"></i><i class="n" style="width:' + (p('none') + p('err')) + '%"></i></div>';
+  }
+  function mRowSpine(b) { return '<span class="bmeta"><span class="bt">' + esc(b.title) + '</span><span class="ba">' + esc(b.author || '—') + '</span></span>'; }
+  function mRowCand(c) {
+    return coverHtml(c) + '<span class="bmeta"><span class="bt">' + esc(c.title) + '</span><span class="ba">' + esc([c.author, c.publisher].filter(Boolean).join(' · ')) + '</span></span>';
+  }
+  function renderMatch() {
+    var M = S.match, h = '';
+    if (!M) { $('match-body').innerHTML = ''; return; }
+    var n = matchCounts(), V = S.matchView || 'summary';
+    $('match-back').textContent = V === 'summary' ? '‹ Kitaplığım' : '‹ Özet';
+    if (V === 'summary') {
+      var running = S.matchRunning && n.done < n.total;
+      h += '<div class="muted small">' + esc(M.label) + '</div><h1>' + (running ? 'Raf eşleştiriliyor' : 'Raf eşleştirme') + '</h1>' +
+        '<div class="card-box"><div class="prog-top"><span><b>' + n.done + '</b> / ' + n.total + ' kitap</span><span class="muted small">D&amp;R → Kitapyurdu</span></div>' + mBar(n) +
+        '<div class="muted small">' + (running ? 'Şimdi aranan: <b>' + esc(S.matchNow || '') + '</b> · Uygulamayı kapatırsanız kaldığı yerden devam eder.' :
+          n.err ? n.err + ' kitapta kitapçıya ulaşılamadı.' : 'Arama bitti.') + '</div>' +
+        (!running && n.err ? '<button class="btn-ghost" data-act="match-retry">Ulaşılamayanları tekrar dene</button>' : '') + '</div>';
+      h += '<div class="card-box"><div class="mhead"><span class="dot g">' + ICON.check + '</span><div><b>Kesin eşleşme · ' + (n.ok || 0) + '</b><span>Ad ve yazar bire bir tuttu' + (n.saved ? ' · ' + n.saved + ' kaydedildi' : '') + '</span></div></div>' +
+        (n.okLeft ? '<button class="btn-primary" data-act="match-ok-all">' + n.okLeft + ' kitabı onayla</button><button class="link" data-act="match-list-ok">Önce listeyi gör</button>' : '') + '</div>';
+      h += '<button class="card-box mlink" data-act="match-check"' + (n.checkLeft ? '' : ' disabled') + '><span class="dot o">!</span><span><b>Kontrol et · ' + n.checkLeft + '</b><span>Benzer ama emin değil · 10’arlı sayfalar</span></span></button>';
+      h += '<button class="card-box mlink" data-act="match-none"' + ((n.none || 0) ? '' : ' disabled') + '><span class="dot n">?</span><span><b>Bulunamadı · ' + (n.none || 0) + '</b><span>Sırttan okunan adla kalır</span></span></button>';
+      h += '<p class="muted small center">Sahip ve raf bilgisi korunur; kitapçıdan yalnız ISBN, tam ad, yazar, yayınevi, sayfa sayısı ve kapak alınır. Raf sırtından baskı anlaşılamadığı için kitapçının ilk sıradaki baskısı seçilir.</p>';
+      if (!running) h += '<button class="btn-dark" data-act="match-finish">Eşleştirmeyi kapat</button>';
+    } else if (V === 'ok') {
+      var okIds = M.ids.filter(function (id) { var r = M.res[id]; return r && r.cls === 'ok' && r.dec !== 'yes'; });
+      h += '<h1>Kesin eşleşmeler</h1><p class="muted small">İşareti kaldırdıklarınız kaydedilmez.</p><ul class="mini mlist">' + okIds.map(function (id) {
+        var r = M.res[id], b = findBook(id), c = r.cands[r.best], on = r.dec !== 'no'; if (!b || !c) return '';
+        return '<li>' + mRowCand(c) + '<button class="tick' + (on ? ' on' : '') + '" data-mt="' + id + '" data-v="' + (on ? 'no' : 'yes') + '" aria-label="' + (on ? 'İşareti kaldır' : 'İşaretle') + '">' + ICON.check + '</button></li>';
+      }).join('') + '</ul><button class="btn-primary" data-act="match-ok-all">İşaretlileri kaydet</button>';
+    } else if (V === 'check') {
+      var ids = matchPageIds(), sel = S.matchSel || {}, page = Math.floor((n.check - n.checkLeft) / MATCH_PAGE) + 1, pages = Math.ceil(n.check / MATCH_PAGE) || 1;
+      var on = 0;
+      h += '<h1>Kontrol et</h1><div class="muted small">Sayfa ' + page + ' / ' + pages + ' · ' + n.checkLeft + ' kitap kaldı</div>' +
+        '<div class="mcols"><span>RAFTA OKUNAN</span><span>KİTAPÇIDA BULUNAN</span></div><ul class="mini mlist">' + ids.map(function (id) {
+          var r = M.res[id], b = findBook(id), c = r.cands[r.best]; if (!b || !c) return '';
+          var isOn = sel[id] !== undefined ? sel[id] : !!r.pre; if (isOn) on++;
+          var row = '<li class="mrow"><button class="mspine" data-mx="' + id + '">' + mRowSpine(b) + '</button><button class="mcand" data-mx="' + id + '">' + mRowCand(c) +
+            (r.cands.length > 1 ? '<span class="more">+' + (r.cands.length - 1) + '</span>' : '') + '</button>' +
+            '<button class="tick' + (isOn ? ' on' : '') + '" data-mt="' + id + '" data-v="' + (isOn ? 'no' : 'yes') + '" aria-label="' + (isOn ? 'Yanlış' : 'Doğru') + '">' + (isOn ? ICON.check : ICON.x) + '</button></li>';
+          if (S.matchOpenRow === id) row += '<li class="medit"><div class="lbl">Diğer sonuçlar</div>' + r.cands.map(function (x, i) {
+            return '<button class="cand' + (i === r.best ? ' on' : '') + '" data-me="' + id + '" data-i="' + i + '">' + mRowCand(x) + '<span class="ba">' + esc(x.source) + '</span></button>';
+          }).join('') + '<button class="btn-ghost" data-me="' + id + '" data-i="-1">Hiçbiri değil</button></li>';
+          return row;
+        }).join('') + '</ul><p class="muted small center">Satıra dokunursanız diğer baskılar açılır. İşaretsiz kalanlar sırttaki adla kalır.</p>' +
+        '<button class="btn-primary" data-act="match-save-page">İşaretli ' + on + ' kitabı kaydet' + (n.checkLeft > ids.length ? ' · sonraki sayfa' : '') + '</button>';
+    } else if (V === 'none') {
+      var noneIds = M.ids.filter(function (id) { return M.res[id] && M.res[id].cls === 'none'; });
+      h += '<h1>Bulunamadı</h1><p class="muted small">Bu kitaplar raf sırtından okunan adla kaydedildi. İsterseniz kitabı açıp <b>Kapaktan oku</b> ile düzeltebilir ya da Ayarlar › “Bilgisi eksik kitapları Claude’a gönder” ile bana iletebilirsiniz.</p><ul class="mini mlist">' +
+        noneIds.map(function (id) { var b = findBook(id); return b ? '<li><button class="mspine" data-open="' + id + '">' + mRowSpine(b) + '</button></li>' : ''; }).join('') + '</ul>';
+    }
+    $('match-body').innerHTML = h;
   }
 
   /* ================= OLAYLAR ================= */
@@ -987,7 +1219,21 @@
     'wish-form-save': wishFormSave, 'wish-save-scan': wishSaveScan,
     'goal-set': goalSet, 'export-missing': exportMissing,
     'daily-log': dailyLog, 'daily-set': dailySet,
-    'daily-karne': function () { renderGoal(); show('v-goal'); }
+    'daily-karne': function () { renderGoal(); show('v-goal'); },
+    'confirm-edit': function () { if (S.result) { S.result.confirm = false; renderSheet(); } },
+    'confirm-no': function () {
+      var R = S.result; if (!R) return;
+      R.confirm = false; R.info = null;
+      if (R.web && R.web.results.length) { R.draft.title = R.web.q; renderSheet(); return; }
+      R.web = null; R.draft.title = ''; R.draft.author = '';
+      startOcr('scan');
+    },
+    'match-open': function () { matchOpen(); }, 'match-ok-all': matchOkAll, 'match-list-ok': function () { S.matchView = 'ok'; renderMatch(); },
+    'match-check': function () { S.matchView = 'check'; S.matchSel = null; renderMatch(); },
+    'match-none': function () { S.matchView = 'none'; renderMatch(); },
+    'match-summary': function () { S.matchView = 'summary'; renderMatch(); },
+    'match-save-page': matchSavePage, 'match-retry': matchRetry, 'match-finish': matchFinish,
+    'match-back': function () { if (S.matchView && S.matchView !== 'summary') { S.matchView = 'summary'; renderMatch(); } else { renderList(); show('v-list'); } }
   };
   document.addEventListener('click', function (e) {
     var a = e.target.closest('[data-act]');
@@ -1010,6 +1256,14 @@
     if (f) { S.filter = f.dataset.filter; renderList(); return; }
     var o = e.target.closest('[data-open]');
     if (o) { var b = findBook(o.dataset.open); if (b) openEdit(b, false, 'list'); return; }
+    var wp = e.target.closest('[data-web-pick]');
+    if (wp) { pickWeb(+wp.dataset.webPick); return; }
+    var mt = e.target.closest('[data-mt]');
+    if (mt) { matchToggle(mt.dataset.mt, mt.dataset.v); return; }
+    var mx = e.target.closest('[data-mx]');
+    if (mx) { S.matchOpenRow = S.matchOpenRow === mx.dataset.mx ? null : mx.dataset.mx; renderMatch(); return; }
+    var me = e.target.closest('[data-me]');
+    if (me) { matchPickEdition(me.dataset.me, +me.dataset.i); return; }
     var m = e.target.closest('#import-mode button');
     if (m) { S.importMode = m.dataset.mode; renderSettings(); return; }
     if (e.target.id === 'menu') $('menu').hidden = true;
@@ -1052,6 +1306,7 @@
     if (TABS.indexOf(v) >= 0) renderTab(v);
     else if (v === 'v-settings') renderSettings();
     else if (v === 'v-scan' && S.scanMode === 'batch') renderSheet();
+    else if (v === 'v-match') renderMatch();
   });
   Store.init().then(function () {
     S.me = lsGet(LS_ME); S.view = lsGet(LS_VIEW);
@@ -1060,6 +1315,8 @@
     S.wishes = Store.wishes(); S.goals = Store.goals();
     renderList(); show('v-list');
     if (!S.me) openWho(true);
+    var mj = matchLoad();
+    if (mj && mj.ids.some(function (id) { return !mj.res[id]; }) && Lookup.araciVar()) { S.match = mj; matchRun(); toast('Yarım kalan raf eşleştirmesi arka planda sürüyor · Ayarlar › Bakım', 3500); }
     DB.persist();
   }).catch(function (e) { toast('Veritabanı açılamadı: ' + e.message, 5000); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
