@@ -260,3 +260,31 @@ h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.4px}
 .st-ok{background:#1F5F4F} .st-tel{background:#7FB8A6} .st-wait{background:#F2B37A} .st-miss{background:#D9A0A0} .st-today{background:#1D4E89} .st-future{background:var(--soft)}
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:3px;vertical-align:-1px}
+/* v0.3.2 – kitapçıdan bilgi, raf eşleştirme */
+.card-box{display:flex;flex-direction:column;gap:10px;background:var(--card);border-radius:16px;padding:14px 16px;border:none;text-align:left;width:100%}
+.mbar{display:flex;height:10px;border-radius:5px;background:var(--soft);overflow:hidden}
+.mbar i{display:block;height:10px} .mbar i.g{background:var(--green)} .mbar i.o{background:#C98A1E} .mbar i.n{background:#9C988E}
+.mhead,.mlink{display:flex;flex-direction:row;align-items:center;gap:12px}
+.mhead b,.mlink b{display:block;font-size:16px} .mhead span span,.mhead div span,.mlink span span{display:block;font-size:13px;color:var(--muted)}
+.mlink:disabled{opacity:.55}
+.dot{width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-weight:700}
+.dot svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.dot.g{background:var(--green-bg);color:var(--green)} .dot.o{background:#F7E7C8;color:#7A4E06} .dot.n{background:var(--soft);color:var(--muted)}
+.mcols{display:grid;grid-template-columns:1fr 1.25fr 44px;gap:8px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em;padding:0 10px}
+.mlist{max-height:none}
+.mlist li{padding:8px 6px 8px 10px}
+.mrow{display:grid!important;grid-template-columns:1fr 1.25fr 44px;gap:8px}
+.mspine,.mcand,.cand{display:flex;align-items:center;gap:8px;border:none;background:transparent;padding:0;text-align:left;min-width:0;min-height:44px;width:100%}
+.mspine .bt,.mcand .bt,.cand .bt{white-space:normal;font-size:14px;line-height:1.25}
+.mspine .bt{font-weight:500;color:var(--muted)}
+.mcand .cover,.cand .cover{width:30px;height:44px}
+.mcand .more{font-size:12px;color:var(--blue);font-weight:600;flex-shrink:0}
+.tick{width:44px;height:44px;border-radius:10px;border:none;background:var(--soft);display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-left:auto}
+.tick svg{width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:2.6;stroke-linecap:round}
+.tick.on{background:var(--green)} .tick.on svg{stroke:#fff}
+.medit{flex-direction:column;align-items:stretch!important;gap:6px;background:var(--soft)!important}
+.cand{background:var(--card);border-radius:10px;padding:6px 10px}
+.cand.on{outline:2px solid var(--green)}
+.cand .ba{flex-shrink:0}
+.mspine .bmeta,.mcand .bmeta,.cand .bmeta{display:flex;flex-direction:column;gap:2px;overflow:hidden}
+.mspine .ba,.mcand .ba,.cand .bmeta .ba{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:12px}
