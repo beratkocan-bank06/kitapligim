@@ -119,7 +119,8 @@
   }
 
   /* ---------- Okuma kaydı (kişi başına) ---------- */
-  function emptyRead() { return { status: 'unread', readDate: '', rating: 0, note: '', currentPage: 0, startPage: 0, log: [] }; }
+  function emptyRead() { return { status: 'unread', readDate: '', startedAt: '', rating: 0, note: '', review: '', reviewedAt: '', currentPage: 0, startPage: 0, log: [] }; }
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   function sanitizeRead(r) {
     r = Object.assign(emptyRead(), r || {});
     if (STATUS.indexOf(r.status) < 0) r.status = 'unread';
@@ -127,14 +128,18 @@
     r.currentPage = Math.max(0, Math.round(+r.currentPage || 0));
     r.startPage = Math.max(0, Math.round(+r.startPage || 0));
     r.note = String(r.note || '');
-    r.readDate = /^\d{4}-\d{2}-\d{2}$/.test(r.readDate || '') ? r.readDate : '';
+    r.readDate = DATE_RE.test(r.readDate || '') ? r.readDate : '';
+    r.startedAt = DATE_RE.test(r.startedAt || '') ? r.startedAt : '';
+    r.reviewedAt = DATE_RE.test(r.reviewedAt || '') ? r.reviewedAt : '';
+    r.review = String(r.review || '').slice(0, 2000);
     if (!Array.isArray(r.log)) r.log = [];
     r.log = r.log.filter(function (e) { return e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && isFinite(+e.page); })
       .map(function (e, i) { return { date: e.date, page: +e.page, seq: i }; });
     recomputeLog(r);
-    return { status: r.status, readDate: r.readDate, rating: r.rating, note: r.note, currentPage: r.currentPage, startPage: r.startPage, log: r.log };
+    return { status: r.status, readDate: r.readDate, startedAt: r.startedAt, rating: r.rating, note: r.note, review: r.review, reviewedAt: r.reviewedAt,
+      currentPage: r.currentPage, startPage: r.startPage, log: r.log };
   }
-  function isEmptyRead(r) { return !r || (r.status === 'unread' && !r.readDate && !r.rating && !r.note && !r.currentPage && !(r.log && r.log.length)); }
+  function isEmptyRead(r) { return !r || (r.status === 'unread' && !r.readDate && !r.rating && !r.note && !r.review && !r.currentPage && !(r.log && r.log.length)); }
   /** Kitapta kişinin okuma kaydını döndürür (yoksa boş kayıt oluşturur ve ekler). */
   function readOf(book, pid) {
     book.reads = book.reads || {};
@@ -158,6 +163,7 @@
     return read;
   }
   function addLogEntry(read, date, page) {
+    if (!read.startedAt || (date && date < read.startedAt)) read.startedAt = date || today();
     read.log = (read.log || []).concat([{ date: date || today(), page: +page, seq: 1e9 }]);
     return recomputeLog(read);
   }
@@ -180,6 +186,7 @@
   }
   function setStatus(read, status, totalPages) {
     read.status = status;
+    if (status === 'reading' && !read.startedAt) read.startedAt = today();
     if (status === 'read' && !read.readDate) read.readDate = today();
     if (status === 'read' && totalPages && !(read.log && read.log.length)) read.currentPage = totalPages;
     return read;
@@ -274,8 +281,8 @@
   }
 
   /* ---------- İçe / dışa aktarma ---------- */
-  function exportData(books, people) {
-    return { app: 'kitapligim', version: 2, exportedAt: new Date().toISOString(), people: people || [], books: books };
+  function exportData(books, people, wishes, goals) {
+    return { app: 'kitapligim', version: 3, exportedAt: new Date().toISOString(), people: people || [], goals: goals || {}, wishes: wishes || [], books: books };
   }
   /** opts: {people, defaultOwner, reader}. Dosyadaki kitap başı "status" (v0.1 dosyası veya Claude listesi) reader kişisine yazılır;
    *  "owner" alanı kişi adı ("Aslı", "Ortak") veya kimliği olabilir. */
@@ -312,7 +319,9 @@
       if (!b.title) b.needsInfo = true;
       out.push(b);
     });
-    return { books: out, skipped: skipped, unknownOwners: Object.keys(unknownOwners), people: Array.isArray(data.people) ? data.people : null };
+    var wishes = Array.isArray(data.wishes) ? data.wishes.filter(function (w) { return w && (w.title || w.isbn); }).map(sanitizeWish) : [];
+    return { books: out, skipped: skipped, unknownOwners: Object.keys(unknownOwners), people: Array.isArray(data.people) ? data.people : null,
+      wishes: wishes, goals: data.goals && typeof data.goals === 'object' ? data.goals : null };
   }
   function planImport(existing, incoming) {
     var byKey = {}, byIsbn = {};
@@ -334,7 +343,7 @@
     if (!a) return b ? JSON.parse(JSON.stringify(b)) : null;
     if (!b) return a;
     var m = Object.assign({}, a);
-    ['readDate', 'note'].forEach(function (k) { if (!m[k] && b[k]) m[k] = b[k]; });
+    ['readDate', 'note', 'review', 'reviewedAt', 'startedAt'].forEach(function (k) { if (!m[k] && b[k]) m[k] = b[k]; });
     if (!m.rating && b.rating) m.rating = b.rating;
     if (STATUS_RANK[b.status] > STATUS_RANK[m.status]) m.status = b.status;
     var seen = {}, log = [];
@@ -381,6 +390,203 @@
     return { books: list, added: added, merged: merged, changed: changed };
   }
 
+
+  /* ---------- İstek listesi (kişiye özel) ---------- */
+  function sanitizeWish(w) {
+    w = w || {};
+    var now = new Date().toISOString();
+    return {
+      id: typeof w.id === 'string' && w.id ? w.id.slice(0, 40) : 'w' + uid().slice(1),
+      person: typeof w.person === 'string' && /^[a-z0-9-]{1,40}$/.test(w.person) ? w.person : 'berat',
+      isbn: w.isbn ? toIsbn13(w.isbn) : null,
+      title: String(w.title || '').trim(), author: String(w.author || '').trim(),
+      note: String(w.note || '').slice(0, 300), cover: typeof w.cover === 'string' && /^(https:\/\/|data:image\/)/.test(w.cover) ? w.cover : '',
+      addedAt: typeof w.addedAt === 'string' ? w.addedAt : now
+    };
+  }
+  function newWish(fields) { return sanitizeWish(Object.assign({}, fields || {}, { id: null })); }
+  /** Okutulan kitap/başlık kimin istek listesinde? (ISBN ya da ad+yazar) */
+  function findWishes(wishes, isbn, info) {
+    return (wishes || []).filter(function (w) {
+      if (isbn && w.isbn && w.isbn === isbn) return true;
+      if (info && info.title && w.title && titleSimilarity(info.title, w.title) >= 0.75 && authorMatches(info.author, w.author) !== false) return true;
+      return false;
+    });
+  }
+  /** İstek evde var mı? → {kind:'exact'|'similar', book} | null */
+  function wishInHouse(books, w) {
+    var r = lookupLocal(books, w.isbn || '-', { title: w.title, author: w.author });
+    return r.kind === 'none' ? null : r;
+  }
+  /** Kapaktan okunan adla tüm evde arama (barkodun karşılığı bulunamadığında). */
+  function searchByTitle(books, title, author) {
+    if (!title || tokens(title).length === 0) return null;
+    var s = findSimilar(books, title, author || '', 0.7);
+    return s.length ? s[0].book : null;
+  }
+
+  /* ---------- İstatistik ve hedef (kişiye özel, yıllık) ---------- */
+  function yearStats(books, pid, year) {
+    var y = String(year), finished = [], monthly = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], pages = 0, days = {}, ratings = [], authors = {};
+    books.forEach(function (b) {
+      var r = b.reads && b.reads[pid]; if (!r) return;
+      var loggedThisYear = 0;
+      (r.log || []).forEach(function (e) { if (e.date.slice(0, 4) === y) { pages += e.pages; loggedThisYear += e.pages; if (e.pages) days[e.date] = 1; } });
+      if (r.status === 'read' && r.readDate && r.readDate.slice(0, 4) === y) {
+        finished.push(b); monthly[+r.readDate.slice(5, 7) - 1]++;
+        if (!(r.log && r.log.length) && b.totalPages) pages += b.totalPages; // günlüksüz bitirilen kitap: sayfa sayısı
+        if (r.rating) ratings.push(r.rating);
+        if (b.author) authors[b.author] = (authors[b.author] || 0) + 1;
+      }
+    });
+    var top = Object.keys(authors).sort(function (a, b) { return authors[b] - authors[a]; })[0];
+    var longest = finished.slice().sort(function (a, b) { return (b.totalPages || 0) - (a.totalPages || 0); })[0];
+    var nDays = Object.keys(days).length;
+    return {
+      finished: finished.length, monthly: monthly, pages: pages,
+      perReadDay: nDays ? Math.round(pages / nDays) : null, readDays: nDays,
+      avgRating: ratings.length ? Math.round(ratings.reduce(function (s, x) { return s + x; }, 0) / ratings.length * 10) / 10 : null,
+      topAuthor: top ? { name: top, count: authors[top] } : null,
+      longest: longest && longest.totalPages ? { title: longest.title, pages: longest.totalPages } : null
+    };
+  }
+  function goalProgress(stats, goal, now) {
+    now = now || new Date();
+    if (!goal) return null;
+    var monthsLeft = 12 - now.getMonth() - (now.getDate() > 15 ? 1 : 0);
+    var left = Math.max(0, goal - stats.finished);
+    return { goal: goal, done: stats.finished, percent: Math.min(100, Math.round(stats.finished * 100 / goal)), left: left,
+      perMonth: monthsLeft > 0 ? Math.ceil(left / monthsLeft) : left, reached: stats.finished >= goal };
+  }
+
+  /* ---------- Haftalık okuma ve aile akışı ---------- */
+  function isoDate(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function weekStart(dateStr) { // Pazartesi
+    var d = new Date(dateStr + 'T12:00:00'), wd = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - wd); return isoDate(d);
+  }
+  function addDays(dateStr, n) { var d = new Date(dateStr + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDate(d); }
+  /** Kişinin o haftaki okuması: 7 gün × sayfa, toplam, okunan kitaplar */
+  function weekly(books, pid, start) {
+    var days = [], idx = {}, total = 0, titles = {};
+    for (var i = 0; i < 7; i++) { var ds = addDays(start, i); idx[ds] = i; days.push({ date: ds, pages: 0 }); }
+    books.forEach(function (b) {
+      var r = b.reads && b.reads[pid]; if (!r) return;
+      (r.log || []).forEach(function (e) {
+        if (idx[e.date] !== undefined && e.pages) { days[idx[e.date]].pages += e.pages; total += e.pages; titles[b.title || '(adsız)'] = (titles[b.title || '(adsız)'] || 0) + e.pages; }
+      });
+    });
+    return { start: start, days: days, total: total, books: Object.keys(titles).sort(function (a, b) { return titles[b] - titles[a]; }) };
+  }
+  /** Aile akışı: başladı / bitirdi (+yorum) / yorum / istek / haftalık okuma / hedefe ulaştı — tarihe göre yeniden eskiye */
+  function feed(books, wishes, people, goals, todayStr, opts) {
+    opts = opts || {};
+    todayStr = todayStr || today();
+    var ev = [], since = addDays(todayStr, -(opts.days || 60));
+    (people || []).forEach(function (p) {
+      var finishedByYear = {};
+      books.forEach(function (b) {
+        var r = b.reads && b.reads[p.id]; if (!r) return;
+        if (r.status === 'read' && r.readDate) {
+          (finishedByYear[r.readDate.slice(0, 4)] = finishedByYear[r.readDate.slice(0, 4)] || []).push(r.readDate);
+          if (r.readDate >= since) ev.push({ type: 'finished', pid: p.id, date: r.readDate, book: b, rating: r.rating, review: r.review });
+        }
+        if (r.startedAt && r.startedAt >= since && (r.status === 'reading' || (r.readDate && r.readDate > r.startedAt))) ev.push({ type: 'started', pid: p.id, date: r.startedAt, book: b });
+        if (r.review && r.reviewedAt && r.reviewedAt >= since && !(r.status === 'read' && r.readDate === r.reviewedAt)) ev.push({ type: 'review', pid: p.id, date: r.reviewedAt, book: b, rating: r.rating, review: r.review });
+      });
+      Object.keys(finishedByYear).forEach(function (y) {
+        var g = goals && goals[p.id] && goals[p.id][y], dates = finishedByYear[y].sort();
+        if (g && dates.length >= g && dates[g - 1] >= since) ev.push({ type: 'goal', pid: p.id, date: dates[g - 1], goal: g, year: y });
+      });
+      var ws = weekStart(todayStr);
+      [ws, addDays(ws, -7)].forEach(function (s, k) {
+        var w = weekly(books, p.id, s);
+        if (w.total) ev.push({ type: 'week', pid: p.id, date: k === 0 ? todayStr : addDays(s, 6), week: w, current: k === 0 });
+      });
+    });
+    (wishes || []).forEach(function (w) { var d = (w.addedAt || '').slice(0, 10); if (d >= since) ev.push({ type: 'wish', pid: w.person, date: d, wish: w }); });
+    var order = { week: 0, goal: 1, finished: 2, review: 3, started: 4, wish: 5 };
+    return ev.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : order[a.type] - order[b.type]; }).slice(0, opts.limit || 80);
+  }
+  function relDay(dateStr, todayStr) {
+    todayStr = todayStr || today();
+    var d = Math.round((new Date(todayStr + 'T12:00:00') - new Date(dateStr + 'T12:00:00')) / 86400000);
+    if (d <= 0) return 'Bugün'; if (d === 1) return 'Dün'; if (d < 7) return d + ' gün önce';
+    if (d < 14) return '1 hafta önce'; if (d < 60) return Math.floor(d / 7) + ' hafta önce';
+    return fmtDate(dateStr);
+  }
+  /** Bilgisi eksik kitaplar (Claude'a gönderilecek liste) */
+  function missingInfo(books) {
+    return books.filter(function (b) { return b.needsInfo || !b.title || !b.author; });
+  }
+
+
+  /* ---------- Günlük sayfa hedefi (ör. öğretmenin belirlediği 20 sayfa) ---------- */
+  var DEFAULT_DAILY = { ayca: 20 };
+  function dailyGoalOf(goals, pid) {
+    var g = goals && goals[pid] && goals[pid].daily;
+    if (g === undefined || g === null) return DEFAULT_DAILY[pid] || 0;
+    return Math.max(0, +g || 0);
+  }
+  /** Bir haftanın (Pzt–Paz) günlük hedef karnesi. Telafi: eksik sayfalar aynı hafta içinde, pazara kadar,
+   *  hedefin üstünde okunan sayfalarla (en eski eksikten başlayarak) kapatılabilir.
+   *  Gün durumları: ok (o gün tamam), tel (sonradan telafi), wait (eksik, hafta bitmedi), miss (eksik, hafta bitti),
+   *  today (bugün, devam ediyor), future. Skor yalnızca biten günlerden: %60 tutturulan gün + %25 ortalama/hedef + %15 en uzun seri. */
+  function dailyWeek(books, pid, goal, start, todayStr) {
+    todayStr = todayStr || today();
+    var w = weekly(books, pid, start), open = [], LBL = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+    var days = w.days.map(function (d, i) { return { date: d.date, label: LBL[i], pages: d.pages, status: 'future', short: 0 }; });
+    var weekOver = addDays(start, 6) < todayStr;
+    days.forEach(function (d) {
+      if (d.date > todayStr) return;
+      var surplus = Math.max(0, d.pages - goal);
+      while (surplus > 0 && open.length) {          // fazla okuma önceki eksikleri kapatır
+        var o = open[0], use = Math.min(surplus, o.short);
+        o.short -= use; surplus -= use;
+        if (!o.short) { o.status = 'tel'; open.shift(); }
+      }
+      if (d.date === todayStr) { d.status = d.pages >= goal ? 'ok' : 'today'; d.short = Math.max(0, goal - d.pages); return; }
+      if (d.pages >= goal) d.status = 'ok';
+      else { d.status = 'wait'; d.short = goal - d.pages; open.push(d); }
+    });
+    if (weekOver) open.forEach(function (d) { d.status = 'miss'; });
+    var counted = days.filter(function (d) { return d.date < todayStr || (weekOver && d.date <= addDays(start, 6)); });
+    if (weekOver) counted = days;
+    var n = counted.length, met = counted.filter(function (d) { return d.status === 'ok' || d.status === 'tel'; }).length;
+    var total = counted.reduce(function (s, d) { return s + d.pages; }, 0), run = 0, longest = 0;
+    counted.forEach(function (d) { if (d.status === 'ok' || d.status === 'tel') { run++; longest = Math.max(longest, run); } else run = 0; });
+    var avg = n ? total / n : 0;
+    var score = n && goal ? Math.round(60 * met / n + 25 * Math.min(1, avg / goal) + 15 * longest / n) : null;
+    var td = days.filter(function (d) { return d.date === todayStr; })[0];
+    return {
+      start: start, goal: goal, days: days, counted: n, met: met, avg: Math.round(avg), longest: longest, score: score,
+      openShort: open.reduce(function (s, d) { return s + d.short; }, 0),
+      today: td ? { pages: td.pages, left: Math.max(0, goal - td.pages) } : null
+    };
+  }
+  /** Son n haftanın skorları (eskiden yeniye; son eleman bu hafta) */
+  function weekScores(books, pid, goal, todayStr, n) {
+    todayStr = todayStr || today(); n = n || 4;
+    var ws = weekStart(todayStr), out = [], first = null;
+    books.forEach(function (b) { var r = b.reads && b.reads[pid]; (r && r.log || []).forEach(function (e) { if (!first || e.date < first) first = e.date; }); });
+    for (var i = n - 1; i >= 0; i--) {
+      var s0 = addDays(ws, -7 * i);
+      out.push(!first || addDays(s0, 6) < first ? null : dailyWeek(books, pid, goal, s0, todayStr).score); // kullanım başlamadan önceki haftalar: skor yok
+    }
+    return out;
+  }
+  /** Okuyan kişiye cesaretlendirici kısa mesaj */
+  function dailyMessage(week) {
+    if (!week || !week.today) return '';
+    var metDays = week.days.filter(function (d) { return d.status === 'ok' || d.status === 'tel'; }).length;
+    var lastDay = !week.days.some(function (d) { return d.status === 'future'; }); // bugün pazar
+    var until = lastDay ? 'bugün gün bitmeden' : 'pazara kadar';
+    if (week.today.left === 0 && week.openShort === 0) return 'Bugünkü hedef tamam, aferin!' + (metDays > 1 ? ' Bu hafta ' + metDays + ' gün hedef tamam.' : '');
+    if (week.today.left === 0) return 'Bugünkü hedef tamam! Önceki günlerden ' + week.openShort + ' sayfa eksik var; ' + until + ' tamamlayabilirsin.';
+    if (week.openShort) return 'Önceki günlerden ' + week.openShort + ' sayfa eksik; ' + until + ' fazladan okuyarak telafi edebilirsin.';
+    return metDays ? 'Bu hafta ' + metDays + ' gün hedef tamam!' : 'Haftaya güzel bir başlangıç yap!';
+  }
+
   /* ---------- Ev kodu ---------- */
   var CODE_ALPHA = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
   function newHouseCode(rand) {
@@ -412,6 +618,9 @@
     inView: inView, filterBooks: filterBooks, counts: counts, whoRead: whoRead,
     lookupLocal: lookupLocal, findDuplicate: findDuplicate,
     exportData: exportData, parseImport: parseImport, planImport: planImport, mergeBook: mergeBook, applyImport: applyImport,
-    newHouseCode: newHouseCode, formatHouseCode: formatHouseCode, parseHouseCode: parseHouseCode
+    newHouseCode: newHouseCode, formatHouseCode: formatHouseCode, parseHouseCode: parseHouseCode,
+    sanitizeWish: sanitizeWish, newWish: newWish, findWishes: findWishes, wishInHouse: wishInHouse, searchByTitle: searchByTitle,
+    yearStats: yearStats, goalProgress: goalProgress, weekStart: weekStart, addDays: addDays, weekly: weekly, feed: feed, relDay: relDay,
+    missingInfo: missingInfo, dailyGoalOf: dailyGoalOf, dailyWeek: dailyWeek, weekScores: weekScores, dailyMessage: dailyMessage
   };
 });

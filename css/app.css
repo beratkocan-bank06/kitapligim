@@ -186,3 +186,77 @@ h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.4px}
 .banner.ok b,.banner.no b,.banner.maybe b,.banner.wait b{display:block}
 #sync-box .banner{margin-bottom:4px}
 .who-list .av{color:#fff;font-size:15px;font-weight:700}
+/* v0.3 */
+.tabbar{position:fixed;left:0;right:0;bottom:0;display:none;align-items:flex-end;gap:2px;padding:6px 8px calc(var(--safe-b) + 6px);background:var(--card);border-top:1px solid var(--soft);z-index:10}
+.tabbar.show{display:flex}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border:none;background:none;color:var(--muted);font-size:11px;font-weight:500;min-height:48px;justify-content:center}
+.tabbar button.on{color:var(--green);font-weight:700}
+.tabbar svg{width:23px;height:23px}
+.tabbar .scan-fab{flex:0 0 60px;height:60px;border-radius:18px;background:var(--green);color:#fff;margin-top:-26px;box-shadow:0 4px 14px rgba(31,95,79,.35)}
+.tabbar .scan-fab svg{width:28px;height:28px}
+.view.tabbed{padding-bottom:110px}
+.books{padding-bottom:20px}
+.top h1{min-height:44px;display:flex;align-items:center}
+.two-btn{display:flex;gap:8px;padding:0 20px 10px}
+.btn-dash{flex:1;height:44px;border-radius:12px;border:1px dashed var(--green);background:transparent;color:var(--green);font-size:14px;font-weight:600}
+.wish-form{margin:0 20px 10px}
+.wish-row{display:flex;flex-direction:column;gap:8px;background:var(--card);border-radius:14px;padding:10px}
+.wish-row .top-row{display:flex;align-items:center;gap:12px}
+.wish-row .acts{display:flex;gap:8px;padding-left:54px}
+.wish-row .acts button{height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600;padding:0 12px}
+.wish-row .acts .buy{border-color:var(--green);color:var(--green)}
+.badge.wish{background:#F3E6F7;color:#7A3E8E}
+.banner.wish{background:#F3E6F7;color:#5B2A6B}
+.banner.wish span{color:#7A3E8E}
+.feed{display:flex;flex-direction:column;gap:10px;padding:0 20px 20px}
+.ev{display:flex;gap:12px;background:var(--card);border-radius:14px;padding:12px}
+.ev .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ev .txt{font-size:14px;line-height:1.4}
+.ev .rev{font-size:13px;color:#3D3D38;line-height:1.45}
+.ev .when{font-size:12px;color:var(--muted)}
+.wk{display:flex;gap:4px;align-items:flex-end;height:64px;margin-top:6px}
+.wk div{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:var(--muted)}
+.wk i{display:block;width:100%;border-radius:3px;background:var(--blue)}
+.wk i.z{background:var(--soft)}
+.wk b{font-size:10px;color:var(--ink);font-weight:600}
+.stars-txt{color:#C27A12;letter-spacing:1px}
+.goal-card{background:var(--card);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.goal-card .big{font-size:34px;font-weight:700;color:var(--green)}
+.gbar{height:10px;border-radius:5px;background:var(--green-bg)} .gbar i{display:block;height:10px;border-radius:5px;background:var(--green)}
+.months{display:flex;align-items:flex-end;gap:5px;height:100px}
+.months div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--muted)}
+.months i{display:block;width:100%;border-radius:4px;background:var(--green)}
+.months i.z{background:var(--soft)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tiles div{background:var(--card);border-radius:12px;padding:10px 12px}
+.tiles b{display:block;font-size:19px} .tiles span{font-size:12px;color:var(--muted)}
+.yearnav{display:flex;align-items:center;gap:8px}
+.yearnav button{width:40px;height:40px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-size:18px}
+.store-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.store-links a{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);font-size:13px;font-weight:600}
+.reviews{display:flex;flex-direction:column;gap:6px}
+.reviews div{background:var(--card);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.45}
+/* v0.3.1 günlük hedef */
+#daily-banner{margin:0 20px 12px;background:var(--blue-bg);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;color:#17406F}
+#daily-banner.done{background:var(--green-bg);color:var(--green-ink)}
+#daily-banner .row{display:flex;justify-content:space-between;align-items:center}
+#daily-banner .bar{height:10px;border-radius:5px;background:#fff;margin:0}
+#daily-banner .bar i{height:10px;border-radius:5px;background:var(--blue)}
+#daily-banner.done .bar i{background:var(--green)}
+#daily-banner .msg{font-size:13px;line-height:1.4}
+#daily-banner .acts{display:flex;gap:8px}
+#daily-banner .acts button{flex:1;height:40px;border-radius:10px;border:none;font-size:14px;font-weight:600}
+#daily-banner .acts .p{background:var(--blue);color:#fff} #daily-banner.done .acts .p{background:var(--green)}
+#daily-banner .acts .s{background:#fff;color:var(--blue)}
+.daily-today{display:flex;gap:16px;align-items:center}
+.karne-score{width:72px;height:72px;border-radius:36px;background:var(--green-bg);display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0}
+.karne-score b{font-size:26px;color:var(--green-ink)} .karne-score span{font-size:10px;color:var(--green)}
+.dbars{position:relative;display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:6px}
+.dbars .gl{position:absolute;left:0;right:0;border-top:2px dashed var(--orange)}
+.dbars .gll{position:absolute;left:0;background:var(--card);padding:0 3px;z-index:2;font-size:10px;color:var(--orange);font-weight:600}
+.dbars>div.d{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--muted);z-index:1}
+.dbars b{color:var(--ink);font-size:11px}
+.dbars i{display:block;width:100%;border-radius:4px}
+.st-ok{background:#1F5F4F} .st-tel{background:#7FB8A6} .st-wait{background:#F2B37A} .st-miss{background:#D9A0A0} .st-today{background:#1D4E89} .st-future{background:var(--soft)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:3px;vertical-align:-1px}

@@ -1,10 +1,10 @@
 /* Kitaplığım v0.2 – arayüz */
 (function () {
   'use strict';
-  var C = self.Core, VERSION = '0.2.0';
+  var C = self.Core, VERSION = '0.3.1';
   var LS_VIEW = 'kitapligim.view', LS_ME = 'kitapligim.me';
   var S = {
-    books: [], people: C.DEFAULT_PEOPLE.slice(), view: null, me: null,
+    books: [], people: C.DEFAULT_PEOPLE.slice(), view: null, me: null, wishes: [], goals: {}, goalYear: new Date().getFullYear(),
     filter: 'all', query: '',
     edit: null,                 // {book, isNew, from, reader, touched:{}}
     scanMode: 'single', scanBusy: false, lastCode: '', lastCodeAt: 0, result: null, cand: '', candAt: 0, badReads: 0,
@@ -36,10 +36,19 @@
     var t = $('toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, ms || 2600);
   }
+  var TABS = ['v-list', 'v-wish', 'v-feed', 'v-goal'];
   function show(id) {
-    document.querySelectorAll('.view').forEach(function (v) { v.classList.toggle('active', v.id === id); });
+    document.querySelectorAll('.view').forEach(function (v) { v.classList.toggle('active', v.id === id); v.classList.toggle('tabbed', TABS.indexOf(v.id) >= 0); });
+    var tb = $('tabbar'); tb.classList.toggle('show', TABS.indexOf(id) >= 0);
+    tb.querySelectorAll('[data-tab]').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === id); });
     window.scrollTo(0, 0);
   }
+  function renderTab(id) {
+    id = id || current();
+    if (id === 'v-list') renderList(); else if (id === 'v-wish') renderWish(); else if (id === 'v-feed') renderFeed(); else if (id === 'v-goal') renderGoal();
+  }
+  function stars(n) { return n ? '<span class="stars-txt">' + '★★★★★'.slice(0, n) + '<span style="opacity:.3">' + '★★★★★'.slice(0, 5 - n) + '</span></span>' : ''; }
+  function avatar(pid) { var nm = name(pid); return '<span class="av" style="background:' + color(pid) + '">' + esc(nm.charAt(0).toLocaleUpperCase('tr-TR')) + '</span>'; }
   function current() { var v = document.querySelector('.view.active'); return v ? v.id : ''; }
 
   /* ---------- kişiler ---------- */
@@ -102,6 +111,7 @@
     $('sub').textContent = (S.view === C.ALL ? '' : 'Evde toplam ' + S.books.length + ' kitap · ') + 'Okuma durumları: ' + name(rdr) +
       (Store.mode === 'cloud' ? (Store.pending ? ' · eşitleniyor…' : ' · eşitlendi') : '');
     document.querySelectorAll('#pills button').forEach(function (b) { b.classList.toggle('on', b.dataset.filter === S.filter); });
+    renderDailyBanner();
     var list = C.filterBooks(S.books, S.query, S.filter, S.view, rdr);
     $('books').innerHTML = list.map(function (b) {
       var st = C.statusOf(b, rdr), r = b.reads[rdr];
@@ -125,7 +135,8 @@
       var n = S.books.filter(function (b) { return b.owner === p.id; }).length;
       return [p.id, p.name, n + ' kitap', color(p.id), p.name.charAt(0).toLocaleUpperCase('tr-TR')];
     });
-    if (!first) {
+    if (!first && current() !== 'v-list') rows = rows; // istek/hedef: yalnız kişiler
+    if (!first && current() === 'v-list') {
       rows.push([C.SHARED, 'Ortak', S.books.filter(function (b) { return b.owner === C.SHARED; }).length + ' kitap · herkesin', '#5C5B55', 'O']);
       rows.push([C.ALL, 'Tüm ev', S.books.length + ' kitap', '#1B1B19', '∑']);
     }
@@ -140,7 +151,7 @@
   function pickView(id) {
     S.view = id; lsSet(LS_VIEW, id);
     if (isPerson(id)) { S.me = id; lsSet(LS_ME, id); }
-    $('who').hidden = true; S.filter = 'all'; renderList();
+    $('who').hidden = true; S.filter = 'all'; renderTab();
   }
 
   /* ================= DÜZENLEME / DETAY ================= */
@@ -153,7 +164,10 @@
     var b = S.edit.book, r = C.readOf(b, S.edit.reader);
     document.querySelectorAll('#edit-form [data-f]').forEach(function (el) { b[el.dataset.f] = el.value; });
     document.querySelectorAll('#edit-form [data-r]').forEach(function (el) {
-      if (r[el.dataset.r] !== el.value) { r[el.dataset.r] = el.value; S.edit.touched[S.edit.reader] = 1; }
+      if ((r[el.dataset.r] || '') !== el.value) {
+        r[el.dataset.r] = el.value; S.edit.touched[S.edit.reader] = 1;
+        if (el.dataset.r === 'review') r.reviewedAt = el.value ? C.today() : '';
+      }
     });
   }
   function renderEdit() {
@@ -200,11 +214,20 @@
       '<div class="grow-row">Puan<div class="stars" role="group" aria-label="Puan">' + [1, 2, 3, 4, 5].map(function (n) {
         return '<button type="button" data-star="' + n + '" class="' + (n <= r.rating ? 'on' : '') + '" aria-label="' + n + ' yıldız">' + ICON.star + '</button>';
       }).join('') + '</div></div></div>' +
-      '<label class="field">Not · ' + esc(name(rid)) + '<textarea data-r="note">' + esc(r.note) + '</textarea></label>' +
+      '<label class="field">Kısa yorum · ' + esc(name(rid)) + ' <span class="muted" style="font-weight:400">(aile akışında görünür)</span><textarea data-r="review" placeholder="Kitap hakkında birkaç cümle">' + esc(r.review) + '</textarea></label>' +
+      '<label class="field">Özel not <span class="muted" style="font-weight:400">(yalnızca kayıtta)</span><textarea data-r="note" style="height:70px">' + esc(r.note) + '</textarea></label>' +
+      familyReviews(b, rid) +
       '<button type="button" class="btn-primary" data-act="save-book">Kaydet</button>' +
       (E.isNew ? '' : '<button type="button" class="danger" data-act="delete-book">Kitabı evden sil</button>');
     $('edit-form').innerHTML = h;
     $('edit-back').textContent = '‹ ' + libraryTitle(S.view);
+  }
+  function familyReviews(b, except) {
+    var rows = S.people.filter(function (p) { var r = b.reads[p.id]; return p.id !== except && r && (r.review || r.rating); }).map(function (p) {
+      var r = b.reads[p.id];
+      return '<div><b>' + esc(p.name) + '</b> ' + stars(r.rating) + (r.review ? ' · “' + esc(r.review) + '”' : '') + '</div>';
+    });
+    return rows.length ? '<div class="lbl">Ailenin yorumları</div><div class="reviews">' + rows.join('') + '</div>' : '';
   }
   function onEditClick(e) {
     var t = e.target.closest('button'); if (!t) return;
@@ -273,7 +296,7 @@
   function startScan(mode) {
     S.scanMode = mode; S.scanBusy = false; S.result = null; S.lastCode = ''; S.cand = ''; S.badReads = 0;
     if (mode === 'batch') { S.batch = []; S.batchOwner = ownerDefault(); }
-    $('cam-title').textContent = mode === 'batch' ? 'Toplu tarama' : 'Barkod okut';
+    $('cam-title').textContent = mode === 'batch' ? 'Toplu tarama' : mode === 'wish' ? C.possessive(name(reader())) + ' istek listesine ekle' : 'Barkod okut';
     $('cam-hint').textContent = mode === 'batch' ? HINT_BATCH : HINT_SINGLE;
     $('frame').classList.remove('warn');
     show('v-scan'); renderSheet(); camOn();
@@ -285,7 +308,7 @@
   function resumeScan(next) {
     show('v-scan'); if (next) nextCode(); else renderSheet(); camOn();
   }
-  function closeScan() { Scanner.stop(); renderList(); show('v-list'); }
+  function closeScan() { Scanner.stop(); var back = S.scanMode === 'wish' ? 'v-wish' : 'v-list'; renderTab(back); show(back); }
 
   function onCode(raw, trusted) {
     var now = Date.now(), isbn = C.toIsbn13(raw);
@@ -306,24 +329,25 @@
     if (S.scanMode === 'batch') return onBatchCode(isbn);
     if (S.scanBusy) return;
     S.scanBusy = true; Scanner.beep();
-    handleSingle(isbn);
+    if (S.scanMode === 'wish') handleWishScan(isbn); else handleSingle(isbn);
   }
   function handleSingle(isbn) {
     var local = C.lookupLocal(S.books, isbn, null);
-    if (local.kind === 'exact') { S.result = { isbn: isbn, kind: 'exact', book: local.book, copies: local.copies }; renderSheet(); return; }
+    if (local.kind === 'exact') { S.result = { isbn: isbn, kind: 'exact', book: local.book, copies: local.copies, wishes: C.findWishes(S.wishes, isbn, local.book) }; renderSheet(); return; }
     S.result = { isbn: isbn, kind: 'loading' }; renderSheet();
     Lookup.lookupIsbn(isbn).then(function (res) {
       if (!S.result || S.result.isbn !== isbn) return;
       var info = res.info, r = C.lookupLocal(S.books, isbn, info);
-      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, lookup: res,
-        draft: { title: info ? info.title : '', author: info ? info.author : '', status: 'unread', owner: ownerDefault() } };
+      var ws = C.findWishes(S.wishes, isbn, info);
+      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, lookup: res, wishes: ws,
+        draft: { title: info ? info.title : '', author: info ? info.author : '', status: 'unread', owner: ws.length ? ws[0].person : ownerDefault() } };
       renderSheet();
     });
   }
   function lookupMsg(r) {
     var L = r.lookup || {};
     if (r.info) return 'Bilgiler ' + esc(r.info.source || 'internetten') + ' kaynağından geldi, düzeltebilirsin';
-    if (L.status === 'notfound') return 'İnternette bu kitabın kaydı yok. Adı ve yazarı kapaktan okutun veya yazın.';
+    if (L.status === 'notfound') return 'İnternette bu kitabın kaydı yok. Kapağı okutun: ad tüm evde aranır.';
     if (L.status === 'error') return 'Bilgi kaynaklarına ulaşılamadı (' + esc(L.detail || 'bağlantı') + '). Adı ve yazarı kapaktan okutun veya yazın.';
     return 'İnternet yok. Adı ve yazarı kapaktan okutun veya yazın.';
   }
@@ -331,28 +355,50 @@
     return '<div class="binfo">' + coverHtml(b, true) + '<div><div class="t">' + esc(displayTitle(b)) + '</div><div class="a">' + esc(b.author) + '</div>' +
       (isbn ? '<div class="i">ISBN ' + C.formatIsbn(isbn) + '</div>' : '') + '</div></div>';
   }
+  function wishBanner(r) {
+    if (!r.wishes || !r.wishes.length) return '';
+    var who = r.wishes.map(function (w) { return C.possessive(name(w.person)); }).join(', ');
+    var w0 = r.wishes[0];
+    return '<div class="banner wish"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><div><b>' + esc(who) + ' istek listesinde</b><span>Eklenme: ' +
+      C.fmtDate(w0.addedAt.slice(0, 10)) + (w0.note ? ' · ' + esc(w0.note) : '') + '</span></div></div>';
+  }
+  function storeLinks(isbn, title) {
+    var q = encodeURIComponent(isbn || title || '');
+    return '<div class="store-links"><a href="https://www.kitapyurdu.com/index.php?route=product/search&filter_name=' + q + '" target="_blank" rel="noopener">Kitapyurdu</a>' +
+      '<a href="https://www.dr.com.tr/search?q=' + q + '" target="_blank" rel="noopener">D&amp;R</a>' +
+      '<a href="https://www.google.com/search?q=' + encodeURIComponent((isbn ? 'ISBN ' + isbn : title) + ' kitap') + '" target="_blank" rel="noopener">Google</a></div>';
+  }
+  function titleMatchBanner(r) {
+    if (!r.titleSearch) return '';
+    var m = r.titleSearch.book;
+    if (m) return '<div class="banner ok">' + ICON.ok + '<div><b>Okunan adla evde bulundu – almayın</b><span>“' + esc(m.title) + '” · ' + esc(ownerPhrase(m.owner)) + ' (farklı baskı olabilir)</span></div></div>' + '<div class="lbl">Kim okudu?</div>' + whoReadHtml(m);
+    return '<div class="banner wait"><div><b>Okunan adla da evde bulunamadı</b><span>“' + esc(r.titleSearch.title) + '”</span></div></div>';
+  }
   function renderSheet() {
     var sh = $('sheet');
     if (S.scanMode === 'batch') return renderBatchSheet();
+    if (S.scanMode === 'wish') return renderWishSheet();
     var r = S.result;
     if (!r) { sh.innerHTML = '<div class="banner wait"><div><b>Barkod bekleniyor…</b><span>Okutulan kitap evdeki tüm kitaplıklarda aranır.</span></div></div>'; return; }
     if (r.kind === 'loading') { sh.innerHTML = '<div class="banner wait"><div><b>Evde yok, bilgiler aranıyor…</b><span>ISBN ' + C.formatIsbn(r.isbn) + '</span></div></div>'; return; }
     var h = '', rdr = reader();
     if (r.kind === 'exact') {
       var b = r.book, where = r.copies.map(function (x) { return ownerPhrase(x.owner) + (x.shelf ? ' · ' + x.shelf : ''); }).join('; ');
-      h += '<div class="banner ok">' + ICON.ok + '<div><b>Bu kitap evde var – almayın</b><span>' + esc(where) + '</span></div></div>' +
+      h += '<div class="banner ok">' + ICON.ok + '<div><b>Bu kitap evde var – almayın</b><span>' + esc(where) + '</span></div></div>' + wishBanner(r) +
         bookInfo(b, b.isbn) + '<div class="lbl">Kim okudu?</div>' + whoReadHtml(b) +
         '<div class="lbl">' + esc(name(rdr)) + ' için durum</div>' + seg(C.statusOf(b, rdr), 'data-quick-status') +
         '<div class="actions"><button class="btn-ghost" data-act="result-detail">Detay</button><button class="btn-dark" data-act="next-code">Sonraki barkod</button></div>';
     } else if (r.kind === 'similar') {
       var s = r.book;
-      h += '<div class="banner maybe">' + ICON.q + '<div><b>Evde muhtemelen var</b><span>Aynı ad ve yazar, farklı baskı · ' + esc(ownerPhrase(s.owner)) + '</span></div></div>' +
+      h += '<div class="banner maybe">' + ICON.q + '<div><b>Evde muhtemelen var</b><span>Aynı ad ve yazar, farklı baskı · ' + esc(ownerPhrase(s.owner)) + '</span></div></div>' + wishBanner(r) +
         bookInfo(s, s.isbn) + '<div class="muted small">Okutulan: ' + esc(r.info.title) + (r.info.author ? ' · ' + esc(r.info.author) : '') + ' · ISBN ' + C.formatIsbn(r.isbn) + '</div>' +
         '<div class="lbl">Kim okudu?</div>' + whoReadHtml(s) +
         '<div class="actions"><button class="btn-ghost" data-act="add-anyway">Yeni kitap ekle</button><button class="btn-dark" data-act="next-code">Sonraki barkod</button></div>';
     } else {
       var d = r.draft, info = r.info;
-      h += '<div class="banner no">' + ICON.no + '<div><b>Bu kitap evde yok</b><span>' + lookupMsg(r) + '</span></div></div>' +
+      var buyFor = r.wishes && r.wishes.length ? r.wishes[0].person : null;
+      var myWish = (r.wishes || []).some(function (w) { return w.person === rdr; });
+      h += '<div class="banner no">' + ICON.no + '<div><b>Bu kitap evde yok</b><span>' + lookupMsg(r) + '</span></div></div>' + wishBanner(r) + titleMatchBanner(r) +
         '<div class="binfo">' + coverHtml(info, false) + '<div class="fields">' +
         '<label class="field">Kitap adı<input id="d-title" value="' + esc(d.title) + '"></label>' +
         '<label class="field">Yazar<input id="d-author" value="' + esc(d.author) + '"></label>' +
@@ -360,7 +406,11 @@
         '<div class="muted small">ISBN ' + C.formatIsbn(r.isbn) + (info && info.totalPages ? ' · ' + info.totalPages + ' sayfa' : '') + '</div>' +
         '<div class="lbl">Kimin kitabı?</div>' + ownerSeg(d.owner, 'data-draft-owner') +
         '<div class="lbl">' + esc(name(rdr)) + ' için durum</div>' + seg(d.status, 'data-draft-status') +
-        '<div class="actions"><button class="btn-ghost" data-act="next-code">Ekleme</button><button class="btn-primary grow" data-act="add-draft">Kütüphaneye ekle</button></div>';
+        (!info ? '<div class="lbl">Kitapçı sitelerinde bak (Safari’de açılır)</div>' + storeLinks(r.isbn, d.title) : '') +
+        (buyFor ? '<button class="btn-primary" data-act="buy-wish">Satın aldım – ' + esc(C.possessive(name(d.owner))) + ' kitaplığına ekle</button>' : '') +
+        '<div class="actions"><button class="btn-ghost" data-act="next-code">Ekleme</button>' +
+        (myWish || r.titleSearch && r.titleSearch.book ? '' : '<button class="btn-ghost" data-act="draft-to-wish">İstek listeme</button>') +
+        (buyFor ? '' : '<button class="btn-primary grow" data-act="add-draft">' + (d.title ? 'Ekle' : 'Adsız ekle') + '</button>') + '</div>';
     }
     sh.innerHTML = h;
   }
@@ -378,7 +428,18 @@
     if (!b.title) b.needsInfo = true;
     var dup = b.title ? C.findDuplicate(S.books, b) : null;
     if (dup && !confirm('Dikkat: aynı ad ve yazarla bir kitap evde var – ' + ownerPhrase(dup.book.owner) + '. Yine de eklensin mi?')) return;
-    save(b).then(function () { toast('Eklendi: ' + ownerPhrase(b.owner)); nextCode(); });
+    var bought = (r.wishes || []).filter(function (w) { return w.person === b.owner; });
+    save(b).then(function () {
+      bought.forEach(function (w) { Store.removeWish(w.id); });
+      toast('Eklendi: ' + ownerPhrase(b.owner) + (bought.length ? ' · istek listesinden çıkarıldı' : '')); nextCode();
+    });
+  }
+  function draftToWish() {
+    draftFromInputs();
+    var r = S.result, d = r.draft, rdr = reader();
+    if (!d.title && !r.isbn) { toast('Önce kitabın adını yazın'); return; }
+    Store.putWish(C.newWish({ person: rdr, isbn: r.isbn, title: d.title, author: d.author, cover: r.info ? r.info.cover : '' }))
+      .then(function () { toast(C.possessive(name(rdr)) + ' istek listesine eklendi'); nextCode(); });
   }
   function addAnyway() {
     var r = S.result;
@@ -503,7 +564,16 @@
     syncOcrInputs();
     var O = S.ocr; S.ocr = null;
     if (O.from === 'scan') {
-      if (S.result && S.result.draft) { if (O.title) S.result.draft.title = O.title; if (O.author) S.result.draft.author = O.author; }
+      var R = S.result;
+      if (R && R.draft) {
+        if (O.title) R.draft.title = O.title; if (O.author) R.draft.author = O.author;
+        if (R.kind === 'none' && R.draft.title) {
+          R.titleSearch = { title: R.draft.title, book: C.searchByTitle(S.books, R.draft.title, R.draft.author) };
+          var more = C.findWishes(S.wishes, null, { title: R.draft.title, author: R.draft.author });
+          R.wishes = (R.wishes || []).concat(more.filter(function (w) { return !(R.wishes || []).some(function (x) { return x.id === w.id; }); }));
+          if (R.wishes.length && !R.titleSearch.book) R.draft.owner = R.wishes[0].person;
+        }
+      }
       resumeScan(false);
     } else if (S.edit) {
       if (O.title) S.edit.book.title = O.title; if (O.author) S.edit.book.author = O.author;
@@ -513,6 +583,197 @@
   function cancelOcr() {
     var O = S.ocr; S.ocr = null;
     if (O && O.from === 'scan') resumeScan(false); else if (S.edit) { renderEdit(); show('v-edit'); } else show('v-list');
+  }
+
+  /* ================= İSTEK LİSTESİ ================= */
+  function wishPerson() { return reader(); }
+  function handleWishScan(isbn) {
+    var pid = wishPerson();
+    S.result = { kind: 'loading', isbn: isbn }; renderSheet();
+    Lookup.lookupIsbn(isbn).then(function (res) {
+      var info = res.info, inHouse = C.lookupLocal(S.books, isbn, info);
+      S.result = { kind: 'wish', isbn: isbn, info: info, lookup: res, inHouse: inHouse.kind === 'none' ? null : inHouse,
+        dupWish: S.wishes.filter(function (w) { return w.person === pid && w.isbn === isbn; })[0] || null,
+        draft: { title: info ? info.title : '', author: info ? info.author : '', note: '' } };
+      renderSheet();
+    });
+  }
+  function renderWishSheet() {
+    var r = S.result, sh = $('sheet'), pid = wishPerson();
+    if (!r) { sh.innerHTML = '<div class="banner wish"><div><b>' + esc(C.possessive(name(pid))) + ' istek listesine eklenecek</b><span>Kitabın barkodunu okutun</span></div></div>'; return; }
+    if (r.kind === 'loading') { sh.innerHTML = '<div class="banner wait"><div><b>Bilgiler aranıyor…</b><span>ISBN ' + C.formatIsbn(r.isbn) + '</span></div></div>'; return; }
+    var d = r.draft, h = '';
+    if (r.dupWish) h += '<div class="banner wait"><div><b>Zaten istek listesinde</b><span>' + esc(r.dupWish.title) + '</span></div></div>';
+    if (r.inHouse) h += '<div class="banner ok">' + ICON.ok + '<div><b>Bu kitap zaten evde</b><span>' + esc(ownerPhrase(r.inHouse.book.owner)) + (r.inHouse.kind === 'similar' ? ' (farklı baskı)' : '') + '</span></div></div>';
+    h += '<div class="banner wish"><div><b>' + esc(C.possessive(name(pid))) + ' istek listesine</b><span>' + (r.info ? 'Bilgiler ' + esc(r.info.source) + ' kaynağından geldi' : lookupMsg(r)) + '</span></div></div>' +
+      '<div class="binfo">' + coverHtml(r.info, false) + '<div class="fields">' +
+      '<label class="field">Kitap adı<input id="d-title" value="' + esc(d.title) + '"></label>' +
+      '<label class="field">Yazar<input id="d-author" value="' + esc(d.author) + '"></label>' +
+      '<label class="field">Not<input id="d-note" value="' + esc(d.note) + '" placeholder="isteğe bağlı"></label>' +
+      '<button type="button" class="chip-btn" data-act="ocr-from-scan">' + ICON.cam + ' Kapaktan oku</button></div></div>' +
+      (!r.info ? storeLinks(r.isbn, d.title) : '') +
+      '<div class="actions"><button class="btn-ghost" data-act="close-scan">Vazgeç</button>' +
+      (r.dupWish ? '' : '<button class="btn-primary grow" data-act="wish-save-scan">İstek listesine ekle</button>') + '</div>';
+    sh.innerHTML = h;
+  }
+  function wishSaveScan() {
+    var r = S.result, pid = wishPerson();
+    r.draft.title = $('d-title').value.trim(); r.draft.author = $('d-author').value.trim(); r.draft.note = $('d-note').value.trim();
+    if (!r.draft.title) { toast('Kitabın adını yazın veya kapaktan okutun'); return; }
+    if (r.inHouse && !confirm('Bu kitap zaten evde (' + ownerPhrase(r.inHouse.book.owner) + '). Yine de istek listesine eklensin mi?')) return;
+    Store.putWish(C.newWish({ person: pid, isbn: r.isbn, title: r.draft.title, author: r.draft.author, note: r.draft.note, cover: r.info ? r.info.cover : '' }))
+      .then(function () { toast('İstek listesine eklendi'); Scanner.stop(); renderWish(); show('v-wish'); });
+  }
+  function renderWish() {
+    var pid = wishPerson();
+    $('wish-title').textContent = C.possessive(name(pid)) + ' istekleri';
+    var list = S.wishes.filter(function (w) { return w.person === pid; }).sort(function (a, b) { return a.addedAt < b.addedAt ? 1 : -1; });
+    $('wishes').innerHTML = list.map(function (w) {
+      var inH = C.wishInHouse(S.books, w);
+      var b = inH ? badge('read', 'Evde var · ' + name(inH.book.owner)) : badge('unread', 'Evde yok');
+      return '<li class="wish-row"><div class="top-row">' + coverHtml(w) + '<div class="bmeta"><div class="bt">' + esc(w.title || ('ISBN ' + C.formatIsbn(w.isbn))) + '</div><div class="ba">' +
+        esc([w.author, w.note].filter(Boolean).join(' · ')) + '</div></div>' + b + '</div><div class="acts">' +
+        (inH ? '' : '<button class="buy" data-wish-buy="' + esc(w.id) + '">Satın aldım</button>') +
+        '<button data-wish-del="' + esc(w.id) + '">Listeden çıkar</button></div></li>';
+    }).join('');
+    $('wish-empty').hidden = list.length > 0;
+  }
+  function wishFormSave() {
+    var t = $('wf-title').value.trim(), a = $('wf-author').value.trim(), n = $('wf-note').value.trim(), pid = wishPerson();
+    if (!t) { toast('Kitap adı gerekli'); return; }
+    var inH = C.searchByTitle(S.books, t, a);
+    if (inH && !confirm('Bu kitap zaten evde görünüyor: "' + inH.title + '" · ' + ownerPhrase(inH.owner) + '. Yine de eklensin mi?')) return;
+    Store.putWish(C.newWish({ person: pid, title: t, author: a, note: n })).then(function () {
+      $('wish-form').hidden = true; ['wf-title', 'wf-author', 'wf-note'].forEach(function (id) { $(id).value = ''; });
+      toast('İstek listesine eklendi'); renderWish();
+    });
+  }
+  function wishBuy(id) {
+    var w = S.wishes.filter(function (x) { return x.id === id; })[0]; if (!w) return;
+    if (!confirm('"' + w.title + '" satın alındı mı? ' + C.possessive(name(w.person)) + ' kitaplığına eklenip istek listesinden çıkarılacak.')) return;
+    var b = C.newBook({ isbn: w.isbn, title: w.title, author: w.author, owner: w.person, cover: w.cover });
+    save(b).then(function () { return Store.removeWish(w.id); }).then(function () { toast('Eklendi: ' + ownerPhrase(w.person)); renderWish(); });
+  }
+
+  /* ================= AİLE AKIŞI ================= */
+  var DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+  function renderFeed() {
+    var ev = C.feed(S.books, S.wishes, S.people, S.goals, C.today(), { days: 60 });
+    if (!ev.length) { $('feed').innerHTML = '<p class="muted center">Henüz bir şey yok. Okuma kaydı ekledikçe, kitap bitirdikçe burada görünür.</p>'; return; }
+    $('feed').innerHTML = ev.map(function (e) {
+      var who = '<b>' + esc(name(e.pid)) + '</b> ', t = '', extra = '';
+      var bt = function (b) { return '<b>' + esc(b.title || '(adsız)') + '</b>'; };
+      if (e.type === 'finished') { t = 'bitirdi: ' + bt(e.book); extra = (e.rating ? stars(e.rating) : '') + (e.review ? ' “' + esc(e.review) + '”' : ''); }
+      else if (e.type === 'started') t = 'başladı: ' + bt(e.book);
+      else if (e.type === 'review') { t = 'yorum yazdı: ' + bt(e.book); extra = stars(e.rating) + ' “' + esc(e.review) + '”'; }
+      else if (e.type === 'wish') t = 'istek listesine ekledi: <b>' + esc(e.wish.title) + '</b>';
+      else if (e.type === 'goal') t = e.year + ' hedefine ulaştı: ' + e.goal + ' kitap';
+      else if (e.type === 'week') {
+        var w = e.week, max = Math.max.apply(null, w.days.map(function (d) { return d.pages; })) || 1;
+        t = (e.current ? 'bu hafta' : 'geçen hafta') + ' <b>' + w.total + ' sayfa</b> okudu';
+        extra = '<div class="wk">' + w.days.map(function (d, i) {
+          return '<div>' + (d.pages ? '<b>' + d.pages + '</b>' : '') + '<i class="' + (d.pages ? '' : 'z') + '" style="height:' + (d.pages ? Math.max(6, Math.round(d.pages / max * 40)) : 4) + 'px"></i>' + DAYS[i] + '</div>';
+        }).join('') + '</div><div class="ev-books muted small">' + esc(w.books.join(', ')) + '</div>';
+      }
+      return '<div class="ev">' + avatar(e.pid) + '<div class="body"><div class="txt">' + who + t + '</div>' +
+        (extra ? '<div class="rev">' + extra + '</div>' : '') + '<div class="when">' + (e.type === 'week' ? C.fmtDate(e.week.start) + ' haftası' : C.relDay(e.date)) + '</div></div></div>';
+    }).join('');
+  }
+
+  /* ================= GÜNLÜK SAYFA HEDEFİ ================= */
+  function dailyFor(pid) {
+    var g = C.dailyGoalOf(S.goals, pid);
+    return g ? C.dailyWeek(S.books, pid, g, C.weekStart(C.today()), C.today()) : null;
+  }
+  /** Ana ekrandaki uyarı: yalnızca günlük hedefi olan kişinin kendi kitaplığı açıkken (ebeveyn kartı yok) */
+  function renderDailyBanner() {
+    var el = $('daily-banner'), pid = S.view;
+    var w = isPerson(pid) ? dailyFor(pid) : null;
+    if (!w || !w.today) { el.hidden = true; return; }
+    var t = w.today, done = t.left === 0, pct = Math.min(100, Math.round(t.pages * 100 / w.goal));
+    el.className = done ? 'done' : '';
+    el.innerHTML = '<div class="row"><b style="font-size:16px">Bugün ' + t.pages + ' / ' + w.goal + ' sayfa</b><span style="font-size:13px;font-weight:600">' + (done ? 'Tamam' : t.left + ' kaldı') + '</span></div>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div><div class="msg">' + esc(C.dailyMessage(w)) + '</div>' +
+      '<div class="acts"><button class="p" data-act="daily-log">Okuma kaydı ekle</button><button class="s" data-act="daily-karne">Karne</button></div>';
+    el.hidden = false;
+  }
+  function dailyLog() {
+    var pid = reader();
+    var reading = S.books.filter(function (b) { return b.reads[pid] && b.reads[pid].status === 'reading'; }).sort(function (a, b) {
+      var la = a.reads[pid].log, lb = b.reads[pid].log;
+      return (lb.length ? lb[lb.length - 1].date : '') < (la.length ? la[la.length - 1].date : '') ? -1 : 1;
+    });
+    if (!reading.length) { toast('Önce okuduğun kitabı açıp "Okuyor" olarak işaretle'); return; }
+    openEdit(reading[0], false, 'list');
+    setTimeout(function () { var el = $('new-page'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 50);
+    if (reading.length > 1) toast('Başka kitap okuduysan listeden onu aç: ' + reading.slice(1).map(function (b) { return b.title; }).join(', '), 4000);
+  }
+  var LEG = [['ok', 'hedef tamam'], ['tel', 'sonradan telafi'], ['wait', 'telafi bekliyor'], ['miss', 'eksik kaldı'], ['today', 'bugün']];
+  function dailySection(pid) {
+    var w = dailyFor(pid);
+    if (!w) return '<div class="goal-card"><div style="display:flex;justify-content:space-between;align-items:center"><b>Günlük sayfa hedefi</b><button class="link" data-act="daily-set">Hedef koy</button></div></div>';
+    var t = w.today || { pages: 0, left: w.goal }, frac = Math.min(1, t.pages / w.goal), C2 = 2 * Math.PI * 42;
+    var h = '<div class="goal-card"><div class="daily-today"><svg role="img" aria-label="Bugün ' + t.pages + ' / ' + w.goal + ' sayfa" width="92" height="92" viewBox="0 0 100 100" style="width:92px;height:92px">' +
+      '<circle cx="50" cy="50" r="42" fill="none" stroke="#E1E9F4" stroke-width="12"/><circle cx="50" cy="50" r="42" fill="none" stroke="' + (t.left ? '#1D4E89' : '#1F5F4F') + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + (C2 * frac).toFixed(1) + ' ' + C2.toFixed(1) + '" transform="rotate(-90 50 50)"/>' +
+      '<text x="50" y="47" text-anchor="middle" font-size="24" font-weight="700" fill="#1B1B19" stroke="none">' + t.pages + '</text><text x="50" y="66" text-anchor="middle" font-size="12" fill="#5C5B55" stroke="none">/ ' + w.goal + '</text></svg>' +
+      '<div style="display:flex;flex-direction:column;gap:4px"><b style="font-size:17px">' + (t.left ? 'Bugün ' + t.left + ' sayfa daha' : 'Bugünkü hedef tamam!') + '</b><div class="small" style="color:#3D3D38">' + esc(C.dailyMessage(w).replace(/^Bugünkü hedef tamam(, aferin)?! ?/, '')) + '</div></div></div></div>';
+    var max = Math.max(w.goal * 1.4, Math.max.apply(null, w.days.map(function (d) { return d.pages; })) || 1), H = 96;
+    var gl = Math.round(w.goal / max * H) + 17;
+    h += '<div class="goal-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Bu haftanın karnesi</b><span class="muted small">' + C.fmtDate(w.start).slice(0, 5) + ' – ' + C.fmtDate(C.addDays(w.start, 6)).slice(0, 5) + '</span></div>';
+    h += '<div style="display:flex;align-items:center;gap:14px"><div class="karne-score"><b>' + (w.score == null ? '–' : w.score) + '</b><span>/ 100</span></div><div class="small" style="line-height:1.5">' +
+      (w.counted ? '<b>' + (w.score >= 85 ? 'Harika gidiyorsun!' : w.score >= 60 ? 'İyi gidiyorsun!' : 'Her gün biraz daha!') + '</b><br>' + w.counted + ' günün ' + w.met + '’inde hedef tamam<br><span class="muted">Ortalama ' + w.avg + ' sayfa · en uzun seri ' + w.longest + ' gün</span>'
+        : '<b>Haftanın ilk günü!</b><br><span class="muted">Skor gün bitince hesaplanır.</span>') + '</div></div>';
+    h += '<div class="dbars"><div class="gl" style="bottom:' + gl + 'px"></div><span class="gll" style="bottom:' + (gl + 3) + 'px">' + w.goal + '</span>' + w.days.map(function (d) {
+      var hh = d.status === 'future' ? 4 : Math.max(4, Math.round(d.pages / max * H));
+      return '<div class="d"><b>' + (d.status === 'future' ? '' : d.pages) + '</b><i class="st-' + d.status + '" style="height:' + hh + 'px"></i>' + d.label + '</div>';
+    }).join('') + '</div>';
+    h += '<div class="legend">' + LEG.map(function (l) { return '<span><i class="st-' + l[0] + '"></i>' + l[1] + '</span>'; }).join('') + '</div></div>';
+    var sc = C.weekScores(S.books, pid, w.goal, C.today(), 4);
+    h += '<div class="goal-card" style="gap:6px"><div style="display:flex;justify-content:space-between"><span class="muted small">Son 4 hafta skoru</span><b>' + sc.map(function (x) { return x == null ? '–' : x; }).join(' · ') + '</b></div>' +
+      '<div class="muted small">Skor: %60 hedef tutturulan gün · %25 ortalama/hedef · %15 en uzun seri. Eksikler pazara kadar telafi edilebilir; bugün, gün bitince hesaba katılır.</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><span class="small">Günlük hedef: <b>' + w.goal + ' sayfa</b></span><button class="link" data-act="daily-set">Değiştir</button></div></div>';
+    return h;
+  }
+  function dailySet() {
+    var pid = wishPerson(), cur = C.dailyGoalOf(S.goals, pid);
+    var v = prompt(C.possessive(name(pid)) + ' günlük sayfa hedefi (0 = hedef yok):', cur || 20);
+    if (v == null) return;
+    var n = parseInt(v, 10); if (!(n >= 0) || n > 2000) { toast('Geçerli bir sayı yazın'); return; }
+    Store.setGoal(pid, 'daily', n).then(renderGoal);
+  }
+
+  /* ================= HEDEF VE İSTATİSTİK ================= */
+  var MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  function renderGoal() {
+    var pid = wishPerson(), y = S.goalYear, st = C.yearStats(S.books, pid, y);
+    var goal = S.goals[pid] && S.goals[pid][String(y)], g = C.goalProgress(st, goal, new Date());
+    $('goal-title').textContent = C.possessive(name(pid)) + ' ' + y + ' yılı';
+    var max = Math.max.apply(null, st.monthly) || 1;
+    var h = dailySection(pid) + '<div class="yearnav"><button data-year="-1" aria-label="Önceki yıl">‹</button><b>' + y + '</b><button data-year="1" aria-label="Sonraki yıl">›</button></div>';
+    h += '<div class="goal-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>' + y + ' hedefi</b><button class="link" data-act="goal-set">' + (goal ? 'Değiştir' : 'Hedef koy') + '</button></div>';
+    if (g) {
+      var cur = y === new Date().getFullYear();
+      h += '<div><span class="big">' + g.done + '</span> / ' + g.goal + ' kitap</div><div class="gbar"><i style="width:' + g.percent + '%"></i></div>' +
+        '<div class="muted small">%' + g.percent + (g.reached ? ' · hedefe ulaşıldı' : (cur ? ' · hedefe ' + g.left + ' kitap kaldı (ayda ~' + g.perMonth + ')' : ' · ' + g.left + ' kitap eksik kaldı')) + '</div>';
+    } else h += '<div><span class="big">' + st.finished + '</span> kitap bitirildi</div><div class="muted small">Bir yıllık hedef koyarsanız ilerleme burada görünür.</div>';
+    h += '</div><div class="goal-card"><b>Ay ay bitirilen kitaplar</b><div class="months">' + st.monthly.map(function (v, i) {
+      return '<div>' + (v ? '<b style="color:var(--ink)">' + v + '</b>' : '') + '<i class="' + (v ? '' : 'z') + '" style="height:' + (v ? Math.max(8, Math.round(v / max * 70)) : 4) + 'px"></i>' + MONTHS[i] + '</div>';
+    }).join('') + '</div></div>';
+    h += '<div class="tiles"><div><b>' + st.pages.toLocaleString('tr-TR') + '</b><span>sayfa</span></div><div><b>' + (st.perReadDay != null ? st.perReadDay : '–') + '</b><span>sayfa / okunan gün</span></div>' +
+      '<div><b>' + (st.avgRating != null ? '★ ' + String(st.avgRating).replace('.', ',') : '–') + '</b><span>ort. puan</span></div></div>';
+    var facts = [];
+    if (st.topAuthor) facts.push('En çok okunan yazar: ' + esc(st.topAuthor.name) + ' (' + st.topAuthor.count + ')');
+    if (st.longest) facts.push('En uzun kitap: ' + esc(st.longest.title) + ' (' + st.longest.pages + ' s.)');
+    if (st.readDays) facts.push(st.readDays + ' gün okuma kaydı');
+    if (facts.length) h += '<p class="muted small">' + facts.join(' · ') + '</p>';
+    $('goal').innerHTML = h;
+  }
+  function goalSet() {
+    var pid = wishPerson(), y = S.goalYear, cur = S.goals[pid] && S.goals[pid][String(y)];
+    var v = prompt(C.possessive(name(pid)) + ' ' + y + ' hedefi (kitap sayısı, 0 = hedef yok):', cur || 12);
+    if (v == null) return;
+    var n = parseInt(v, 10); if (!(n >= 0) || n > 1000) { toast('Geçerli bir sayı yazın'); return; }
+    Store.setGoal(pid, y, n).then(renderGoal);
   }
 
   /* ================= AYARLAR: EŞİTLEME, AİLE, YEDEK ================= */
@@ -544,6 +805,8 @@
     }).join('') + '<button class="row-btn" data-act="person-add"><span class="t">+ Kişi ekle</span></button>';
     var missing = S.books.filter(function (b) { return b.isbn && (b.needsInfo || !b.title || !b.author || !b.totalPages); }).length;
     $('missing-info').textContent = missing ? missing + ' kitapta eksik bilgi var · internetten aranır' : 'Eksik bilgisi olan kitap yok';
+    var mc = C.missingInfo(S.books).length;
+    $('missing-count').textContent = mc ? mc + ' kitabın adı veya yazarı eksik · dosyayı Claude’a gönderin, dolu dosyayı içe aktarın' : 'Adı veya yazarı eksik kitap yok';
     DB.getMeta('lastBackup').then(function (lb) {
       $('backup-info').innerHTML = 'Son yedek dosyası: <b>' + (lb ? C.fmtDate(lb) : 'hiç alınmadı') + '</b>.' +
         (Store.mode === 'cloud' ? ' Eşitleme açıkken liste bulutta da durur; yine de ara sıra yedek almanız iyi olur.' : ' Veriler yalnızca bu telefonda; ayda bir yedek alın.');
@@ -587,12 +850,23 @@
     Store.setPeople(list).then(renderSettings);
   }
   function doExport() {
-    var data = JSON.stringify(C.exportData(S.books, S.people), null, 1), fname = 'kitaplarim-' + C.today() + '.json', file = null;
+    var data = JSON.stringify(C.exportData(S.books, S.people, S.wishes, S.goals), null, 1), fname = 'kitaplarim-' + C.today() + '.json', file = null;
     try { file = new File([data], fname, { type: 'application/json' }); } catch (e) {}
     var done = function () { DB.setMeta('lastBackup', C.today()).then(renderSettings); };
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       navigator.share({ files: [file], title: 'Kitaplığım yedeği' }).then(done).catch(function (e) { if (e && e.name !== 'AbortError') download(data, fname, done); });
     } else download(data, fname, done);
+  }
+  function exportMissing() {
+    var list = C.missingInfo(S.books);
+    if (!list.length) { toast('Adı veya yazarı eksik kitap yok'); return; }
+    var payload = { app: 'kitapligim', version: 3, purpose: 'eksik-bilgi', note: 'Claude: her kitap için title/author/totalPages alanlarını doldurup aynı biçimde geri gönder. id ve isbn değişmesin.',
+      exportedAt: new Date().toISOString(), people: S.people,
+      books: list.map(function (b) { return { id: b.id, isbn: b.isbn, title: b.title, author: b.author, owner: b.owner, shelf: b.shelf, totalPages: b.totalPages }; }) };
+    var data = JSON.stringify(payload, null, 1), fname = 'eksik-kitaplar-' + C.today() + '.json', file = null;
+    try { file = new File([data], fname, { type: 'application/json' }); } catch (e) {}
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: 'Bilgisi eksik kitaplar' }).catch(function (e) { if (e && e.name !== 'AbortError') download(data, fname, function () {}); });
+    else download(data, fname, function () {});
   }
   function download(data, fname, done) {
     var url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
@@ -642,7 +916,14 @@
     try { var d = JSON.parse(P.text); if (Array.isArray(d.people) && d.version === 2) peopleFromFile = d.people; } catch (e) {}
     var addPeople = peopleFromFile ? peopleFromFile.filter(function (p) { return p && p.id && p.name && !isPerson(p.id); }) : [];
     var pp = addPeople.length ? Store.setPeople(S.people.concat(addPeople.map(function (p) { return { id: String(p.id), name: String(p.name) }; }))) : Promise.resolve();
+    var parsedAll = C.parseImport(P.text, { people: S.people, defaultOwner: P.owner, reader: reader() });
+    var wKey = function (w) { return w.person + '|' + (w.isbn || C.norm(w.title)); }, haveW = {};
+    S.wishes.forEach(function (w) { haveW[wKey(w)] = 1; });
+    var newWishes = (parsedAll.wishes || []).filter(function (w) { return !haveW[wKey(w)]; });
     pp.then(function () { return Store.writeMany(res.books, res.changed, S.importMode === 'replace'); }).then(function () {
+      newWishes.forEach(function (w) { Store.putWish(w); });
+      var g = parsedAll.goals || {};
+      Object.keys(g).forEach(function (pid) { Object.keys(g[pid] || {}).forEach(function (y) { if (!(S.goals[pid] && S.goals[pid][y])) Store.setGoal(pid, y, g[pid][y]); }); });
       S.pending = null;
       toast(res.added + ' kitap eklendi' + (res.merged ? ', ' + res.merged + ' kitap birleştirildi' : ''), 3500);
       S.filter = 'all'; renderList(); show('v-list');
@@ -698,11 +979,27 @@
       Scanner.stop(); houseJoin(id);
     },
     'join-cancel': function () { Scanner.stop(); renderSettings(); show('v-settings'); },
-    'person-add': personAdd
+    'person-add': personAdd,
+    'buy-wish': addDraft, 'draft-to-wish': draftToWish,
+    'wish-scan': function () { startScan('wish'); },
+    'wish-name': function () { $('wish-form').hidden = false; $('wf-title').focus(); },
+    'wish-form-cancel': function () { $('wish-form').hidden = true; },
+    'wish-form-save': wishFormSave, 'wish-save-scan': wishSaveScan,
+    'goal-set': goalSet, 'export-missing': exportMissing,
+    'daily-log': dailyLog, 'daily-set': dailySet,
+    'daily-karne': function () { renderGoal(); show('v-goal'); }
   };
   document.addEventListener('click', function (e) {
     var a = e.target.closest('[data-act]');
     if (a && ACTIONS[a.dataset.act]) { e.preventDefault(); ACTIONS[a.dataset.act](); return; }
+    var tab = e.target.closest('[data-tab]');
+    if (tab) { renderTab(tab.dataset.tab); show(tab.dataset.tab); return; }
+    var wb = e.target.closest('[data-wish-buy]');
+    if (wb) { wishBuy(wb.dataset.wishBuy); return; }
+    var wd = e.target.closest('[data-wish-del]');
+    if (wd) { if (confirm('İstek listesinden çıkarılsın mı?')) Store.removeWish(wd.dataset.wishDel).then(renderWish); return; }
+    var yr = e.target.closest('[data-year]');
+    if (yr) { S.goalYear += +yr.dataset.year; renderGoal(); return; }
     var pick = e.target.closest('[data-pick]');
     if (pick) { pickView(pick.dataset.pick); return; }
     var rn = e.target.closest('[data-rename]');
@@ -750,9 +1047,9 @@
 
   /* ================= BAŞLAT ================= */
   Store.subscribe(function (books, people) {
-    S.books = books; S.people = people;
+    S.books = books; S.people = people; S.wishes = Store.wishes(); S.goals = Store.goals();
     var v = current();
-    if (v === 'v-list') renderList();
+    if (TABS.indexOf(v) >= 0) renderTab(v);
     else if (v === 'v-settings') renderSettings();
     else if (v === 'v-scan' && S.scanMode === 'batch') renderSheet();
   });
@@ -760,10 +1057,11 @@
     S.me = lsGet(LS_ME); S.view = lsGet(LS_VIEW);
     if (!isPerson(S.me)) S.me = null;
     if (!S.view || (S.view !== C.ALL && S.view !== C.SHARED && !isPerson(S.view))) S.view = S.me || C.ALL;
-    renderList();
+    S.wishes = Store.wishes(); S.goals = Store.goals();
+    renderList(); show('v-list');
     if (!S.me) openWho(true);
     DB.persist();
   }).catch(function (e) { toast('Veritabanı açılamadı: ' + e.message, 5000); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
-  self.__app = { S: S, C: C, onCode: onCode, startScan: startScan, pickView: pickView, houseJoin: houseJoin, onOcrFile: onOcrFile, version: VERSION };
+  self.__app = { S: S, C: C, onCode: onCode, startScan: startScan, pickView: pickView, houseJoin: houseJoin, onOcrFile: onOcrFile, show: show, renderTab: renderTab, version: VERSION };
 })();

@@ -1,7 +1,7 @@
 /* Kitaplığım – IndexedDB depolama (veriler yalnızca bu cihazda) */
 (function () {
   'use strict';
-  var DB_NAME = 'kitapligim', VER = 1, db = null;
+  var DB_NAME = 'kitapligim', VER = 2, db = null;
 
   function open() {
     if (db) return Promise.resolve(db);
@@ -14,6 +14,7 @@
           s.createIndex('isbn', 'isbn', { unique: false });
         }
         if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'k' });
+        if (!d.objectStoreNames.contains('wishes')) d.createObjectStore('wishes', { keyPath: 'id' }); // v0.3
       };
       r.onsuccess = function () { db = r.result; res(db); };
       r.onerror = function () { rej(r.error); };
@@ -44,6 +45,10 @@
     putMany: function (books) {
       return tx('books', 'readwrite', function (s) { books.forEach(function (b) { s.put(b); }); });
     },
+    allWishes: function () { return tx('wishes', 'readonly', function (s) { return s.getAll(); }); },
+    putWish: function (w) { return tx('wishes', 'readwrite', function (s) { s.put(w); }); },
+    removeWish: function (id) { return tx('wishes', 'readwrite', function (s) { s.delete(id); }); },
+    replaceWishes: function (list) { return tx('wishes', 'readwrite', function (s) { s.clear(); list.forEach(function (w) { s.put(w); }); }); },
     getMeta: function (k) {
       return tx('meta', 'readonly', function (s) { return s.get(k); }).then(function (r) { return r ? r.v : null; });
     },

@@ -23,11 +23,15 @@
       <span id="who-title">Kitaplığım</span>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
     </button>
+    <button class="icon-btn" data-act="open-menu" aria-label="Kitap ekle: toplu tarama, elle ekle">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
     <button class="icon-btn" data-act="open-settings" aria-label="Ayarlar, eşitleme ve yedek">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
     </button>
   </header>
   <p class="sub muted small" id="sub"></p>
+  <div id="daily-banner" hidden></div>
   <div class="stats" id="stats"></div>
   <label class="search">
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
@@ -44,16 +48,54 @@
     <p>Bu kitaplıkta henüz kitap yok.</p>
     <p class="muted">Barkod okutarak, elle ekleyerek ya da bir liste dosyasını içe aktararak başlayın.</p>
   </div>
-  <footer class="dock">
-    <button class="btn-primary big" data-act="scan-single">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
-      Barkod Okut
-    </button>
-    <button class="icon-btn dark" data-act="open-menu" aria-label="Diğer ekleme yolları">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-  </footer>
 </section>
+
+<!-- İSTEK LİSTESİ -->
+<section id="v-wish" class="view">
+  <header class="top">
+    <button class="who-btn" data-act="open-who" aria-haspopup="dialog"><span id="wish-title">İstekler</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  </header>
+  <p class="sub muted small">Okumak istenen kitaplar · kitapçıda okutunca hatırlatılır</p>
+  <div class="two-btn">
+    <button class="btn-dash" data-act="wish-scan">+ Barkodla ekle</button>
+    <button class="btn-dash" data-act="wish-name">+ Adla ekle</button>
+  </div>
+  <form id="wish-form" class="card wish-form" hidden autocomplete="off">
+    <label class="field">Kitap adı<input id="wf-title"></label>
+    <label class="field">Yazar<input id="wf-author"></label>
+    <label class="field">Not (isteğe bağlı)<input id="wf-note" placeholder="örn. öğretmeni önerdi"></label>
+    <div class="actions"><button type="button" class="btn-ghost" data-act="wish-form-cancel">Vazgeç</button><button type="button" class="btn-primary grow" data-act="wish-form-save">Listeye ekle</button></div>
+  </form>
+  <ul class="books" id="wishes"></ul>
+  <div class="empty" id="wish-empty" hidden><p class="muted">İstek listesi boş. Kitapçıda ya da arkadaşınızda gördüğünüz kitabı ekleyin.</p></div>
+</section>
+
+<!-- AİLE AKIŞI -->
+<section id="v-feed" class="view">
+  <header class="top"><h1>Aile akışı</h1></header>
+  <p class="sub muted small">Evde kim ne okuyor · yalnızca ev kodunu bilen telefonlarda görünür</p>
+  <div id="feed" class="feed"></div>
+</section>
+
+<!-- HEDEF VE İSTATİSTİK -->
+<section id="v-goal" class="view">
+  <header class="top">
+    <button class="who-btn" data-act="open-who" aria-haspopup="dialog"><span id="goal-title">Hedef</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  </header>
+  <p class="sub muted small">Hedef ve istatistik kişiye özel</p>
+  <div id="goal" class="pad flex-col" style="padding-top:0"></div>
+</section>
+
+<!-- ALT MENÜ -->
+<nav class="tabbar" id="tabbar" aria-label="Ana menü">
+  <button data-tab="v-list" class="on"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/></svg>Kitaplık</button>
+  <button data-tab="v-wish"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>İstekler</button>
+  <button class="scan-fab" data-act="scan-single" aria-label="Barkod okut"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button>
+  <button data-tab="v-feed"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>Akış</button>
+  <button data-tab="v-goal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Hedef</button>
+</nav>
 
 <!-- TARAMA (tekli + toplu) -->
 <section id="v-scan" class="view dark-view">
@@ -105,6 +147,10 @@
       <button class="row-btn" data-act="export">
         <span class="t">Listeyi dışa aktar</span>
         <span class="s">kitaplarim.json dosyası oluşur; yedek olarak saklayın</span>
+      </button>
+      <button class="row-btn" data-act="export-missing">
+        <span class="t">Bilgisi eksik kitapları Claude'a gönder</span>
+        <span class="s" id="missing-count">Adı veya yazarı eksik kitaplar dosya olarak hazırlanır</span>
       </button>
       <label class="row-btn">
         <span class="t">Dosyadan içe aktar</span>
