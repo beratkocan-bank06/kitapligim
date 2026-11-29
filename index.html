@@ -19,25 +19,29 @@
 <!-- ANA EKRAN -->
 <section id="v-list" class="view active">
   <header class="top">
-    <h1>Kitaplığım</h1>
-    <button class="icon-btn" data-act="open-settings" aria-label="Yedekle ve aktar">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+    <button class="who-btn" data-act="open-who" aria-haspopup="dialog">
+      <span id="who-title">Kitaplığım</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <button class="icon-btn" data-act="open-settings" aria-label="Ayarlar, eşitleme ve yedek">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
     </button>
   </header>
+  <p class="sub muted small" id="sub"></p>
   <div class="stats" id="stats"></div>
   <label class="search">
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="search" placeholder="Kitap, yazar, raf veya ISBN ara" aria-label="Ara" autocomplete="off">
   </label>
-  <div class="pills" id="pills" role="tablist">
+  <div class="pills" id="pills">
     <button data-filter="all" class="on">Tümü</button>
     <button data-filter="unread">Okunmadı</button>
-    <button data-filter="reading">Okuyorum</button>
+    <button data-filter="reading">Okuyor</button>
     <button data-filter="read">Okundu</button>
   </div>
   <ul class="books" id="books"></ul>
   <div class="empty" id="empty" hidden>
-    <p>Henüz kitap yok.</p>
+    <p>Bu kitaplıkta henüz kitap yok.</p>
     <p class="muted">Barkod okutarak, elle ekleyerek ya da bir liste dosyasını içe aktararak başlayın.</p>
   </div>
   <footer class="dock">
@@ -72,26 +76,39 @@
 <!-- KİTAP EKLE / DETAY -->
 <section id="v-edit" class="view">
   <header class="nav">
-    <button class="link" data-act="back">‹ Kitaplığım</button>
+    <button class="link" data-act="back" id="edit-back">‹ Kitaplığım</button>
     <button class="link strong" data-act="save-book">Kaydet</button>
   </header>
   <form id="edit-form" class="edit" autocomplete="off"></form>
 </section>
 
-<!-- AYARLAR / YEDEK -->
+<!-- KAPAKTAN OKUMA -->
+<section id="v-ocr" class="view">
+  <header class="nav"><button class="link" data-act="ocr-cancel">‹ Vazgeç</button></header>
+  <div class="pad flex-col">
+    <h1>Kapaktaki yazılar</h1>
+    <div id="ocr-body" class="flex-col"></div>
+  </div>
+</section>
+
+<!-- AYARLAR -->
 <section id="v-settings" class="view">
   <header class="nav"><button class="link" data-act="back">‹ Kitaplığım</button></header>
   <div class="pad">
-    <h1>Yedekle ve aktar</h1>
-    <h2 class="cap">BAŞKA TELEFONA KOPYALA</h2>
+    <h1>Ayarlar</h1>
+    <h2 class="cap">TELEFONLARI EŞİTLE</h2>
+    <div id="sync-box"></div>
+    <h2 class="cap">AİLE</h2>
+    <div class="group" id="people-box"></div>
+    <h2 class="cap">YEDEKLE VE AKTAR</h2>
     <div class="group">
       <button class="row-btn" data-act="export">
         <span class="t">Listeyi dışa aktar</span>
-        <span class="s">kitaplarim.json dosyası oluşur; AirDrop, WhatsApp veya e-postayla gönderin</span>
+        <span class="s">kitaplarim.json dosyası oluşur; yedek olarak saklayın</span>
       </button>
       <label class="row-btn">
         <span class="t">Dosyadan içe aktar</span>
-        <span class="s">Başka telefondan ya da Claude'dan gelen dosyayı seçin</span>
+        <span class="s">Claude'un hazırladığı raf listesi veya eski bir yedek</span>
         <input type="file" id="import-file" accept=".json,application/json,text/plain" hidden>
       </label>
     </div>
@@ -100,7 +117,7 @@
       <button type="button" data-mode="merge" class="on">Birleştir</button>
       <button type="button" data-mode="replace">Tamamen değiştir</button>
     </div>
-    <p class="muted small">Birleştir: aynı kitap tekrar eklenmez; okuma durumu farklıysa daha ileri olan (Okundu › Okuyorum › Okunmadı) korunur, okuma günlükleri birleşir.</p>
+    <p class="muted small">Birleştir: aynı kitap tekrar eklenmez; her kişinin okuma durumu ayrı ayrı birleşir, daha ileri olan (Okundu › Okuyor › Okunmadı) korunur.</p>
     <h2 class="cap">BAKIM</h2>
     <div class="group">
       <button class="row-btn" data-act="fill-missing">
@@ -113,13 +130,29 @@
   </div>
 </section>
 
+<!-- EVE KATIL (QR) -->
+<section id="v-join" class="view dark-view">
+  <div class="cam">
+    <video id="join-video" playsinline muted autoplay></video>
+    <div class="frame square"></div>
+    <button class="icon-btn glass close" data-act="join-cancel" aria-label="Vazgeç">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="cam-title">Ev koduyla katıl</div>
+    <p class="cam-hint" id="join-hint"></p>
+    <div class="cam-links"><button class="link-light" data-act="join-manual">Kodu elle yaz</button></div>
+  </div>
+  <div class="sheet"><p class="small">Diğer telefonda <b>Ayarlar › Telefonları eşitle</b> ekranındaki QR’ı okutun. Bu telefondaki kitaplar evin listesiyle birleştirilir; aynı kitap iki kez eklenmez.</p></div>
+</section>
+
 <!-- İÇE AKTARMA ÖNİZLEME -->
 <section id="v-import" class="view">
-  <header class="nav"><button class="link" data-act="open-settings">‹ Yedekle ve aktar</button></header>
+  <header class="nav"><button class="link" data-act="open-settings">‹ Ayarlar</button></header>
   <div class="pad flex-col">
     <h1>İçe aktarma önizlemesi</h1>
     <p class="muted" id="imp-file"></p>
     <div class="stats" id="imp-stats"></div>
+    <div id="imp-owner"></div>
     <ul class="mini" id="imp-list"></ul>
     <p class="muted small">ISBN'siz kitaplar kitapçıda kitap adı ve yazarla eşleştirilir.</p>
     <div class="actions">
@@ -132,20 +165,36 @@
 <!-- MENÜ -->
 <div class="overlay" id="menu" hidden>
   <div class="menu-card" role="dialog" aria-label="Ekleme yolları">
-    <button data-act="scan-batch"><b>Toplu tarama</b><span>Raftaki kitapları arka arkaya okutun</span></button>
+    <button data-act="scan-batch"><b>Toplu tarama</b><span>Raftaki kitapları arka arkaya okutun; sahibini bir kez seçin</span></button>
     <button data-act="add-manual"><b>Elle ekle</b><span>Barkodu olmayan kitaplar için</span></button>
-    <button data-act="open-settings"><b>Dosyadan içe aktar / yedekle</b><span>Claude'dan gelen liste, başka telefon</span></button>
+    <button data-act="open-settings"><b>Ayarlar, eşitleme ve yedek</b><span>Ev kodu, aile, içe/dışa aktarma</span></button>
     <button class="cancel" data-act="close-menu">Vazgeç</button>
   </div>
 </div>
+<!-- KİŞİ SEÇİCİ -->
+<div class="overlay" id="who" hidden>
+  <div class="menu-card who-card" role="dialog" aria-labelledby="who-head">
+    <div class="who-head" id="who-head">Kimin kitaplığı?</div>
+    <div id="who-list" class="who-list"></div>
+    <p class="muted small" id="who-note" style="margin:4px 4px 0"></p>
+  </div>
+</div>
 
+<input type="file" id="ocr-file" accept="image/*" capture="environment" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="config.js"></script>
+<script src="vendor/firebase/firebase-app-compat.js" defer></script>
+<script src="vendor/firebase/firebase-auth-compat.js" defer></script>
+<script src="vendor/firebase/firebase-firestore-compat.js" defer></script>
+<script src="vendor/qrcode.js" defer></script>
 <script src="vendor/zxing.min.js" defer></script>
 <script src="js/core.js" defer></script>
 <script src="js/db.js" defer></script>
+<script src="js/store.js" defer></script>
 <script src="js/lookup.js" defer></script>
 <script src="js/scanner.js" defer></script>
+<script src="js/ocr.js" defer></script>
 <script src="js/app.js" defer></script>
 </body>
 </html>

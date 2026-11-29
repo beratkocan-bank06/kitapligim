@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var stream = null, rafId = 0, zxReader = null, running = false, token = 0;
-  var watch = 0, lastT = -1, stallSince = 0, restarts = 0, curVideo = null, curCb = null, onStatus = null;
+  var watch = 0, lastT = -1, stallSince = 0, restarts = 0, curVideo = null, curCb = null, curOpts = {}, onStatus = null;
 
   function releaseVideo(video) {
     var s = video && video.srcObject;
@@ -19,8 +19,8 @@
   }
   var CONSTRAINTS = { video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false };
 
-  function startNative(video, onCode, my) {
-    var det = new self.BarcodeDetector({ formats: ['ean_13'] });
+  function startNative(video, onCode, my, qr) {
+    var det = new self.BarcodeDetector({ formats: [qr ? 'qr_code' : 'ean_13'] });
     return navigator.mediaDevices.getUserMedia(CONSTRAINTS).then(function (s) {
       if (my !== token) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
       stream = s; video.srcObject = s;
@@ -40,9 +40,9 @@
       });
     });
   }
-  function startZxing(video, onCode, my) {
+  function startZxing(video, onCode, my, qr) {
     var Z = self.ZXing, hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]);
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [qr ? Z.BarcodeFormat.QR_CODE : Z.BarcodeFormat.EAN_13]);
     hints.set(Z.DecodeHintType.TRY_HARDER, true);
     zxReader = new Z.BrowserMultiFormatReader(hints, 200);
     return zxReader.decodeFromConstraints(CONSTRAINTS, video, function (result) {
@@ -61,16 +61,18 @@
       if (Date.now() - stallSince > 3000 && restarts < 5) {
         restarts++;
         if (onStatus) onStatus('restart');
-        start(curVideo, curCb, true);
+        start(curVideo, curCb, Object.assign({}, curOpts, { retry: true }));
       }
     }, 1000);
   }
 
-  /** Taramayı başlatır. onCode(text) her okunan barkod için çağrılır. */
-  function start(video, onCode, isRetry) {
+  /** Taramayı başlatır. onCode(text) her okunan barkod için çağrılır. opts: {qr: QR kod okut, retry: iç kullanım} */
+  function start(video, onCode, opts) {
+    opts = opts || {};
     stop();
-    if (!isRetry) restarts = 0;
-    running = true; curVideo = video; curCb = onCode;
+    if (!opts.retry) restarts = 0;
+    running = true; curVideo = video; curCb = onCode; curOpts = opts;
+    var qr = !!opts.qr, want = qr ? 'qr_code' : 'ean_13';
     var my = token;
     video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.muted = true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -79,9 +81,9 @@
     var p;
     if ('BarcodeDetector' in self) {
       p = self.BarcodeDetector.getSupportedFormats().then(function (f) {
-        return f.indexOf('ean_13') >= 0 ? startNative(video, onCode, my) : startZxing(video, onCode, my);
-      }).catch(function () { return startZxing(video, onCode, my); });
-    } else p = startZxing(video, onCode, my);
+        return f.indexOf(want) >= 0 ? startNative(video, onCode, my, qr) : startZxing(video, onCode, my, qr);
+      }).catch(function () { return startZxing(video, onCode, my, qr); });
+    } else p = startZxing(video, onCode, my, qr);
     return p.then(function () { if (my === token) startWatchdog(video); }).catch(function (e) {
       if (my !== token) return;
       stop();

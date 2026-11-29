@@ -149,3 +149,40 @@ h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.4px}
 @media (min-width:700px){ .view{max-width:620px;margin:0 auto} .dock{max-width:620px;margin:0 auto} }
 .cam-links{position:relative;display:flex;gap:18px}
 .hint{font-size:12px;font-weight:400;color:var(--muted);line-height:1.35}
+/* v0.2 */
+.who-btn{display:flex;align-items:center;gap:6px;border:none;background:none;padding:0;min-height:44px;font-size:26px;font-weight:700;letter-spacing:-.4px;color:var(--ink);text-align:left}
+.who-btn svg{width:20px;height:20px;stroke-width:2.6}
+.sub{margin:0;padding:0 20px 10px}
+.who-card{max-height:85vh;overflow:auto}
+.who-head{font-size:17px;font-weight:700;padding:2px 4px 4px}
+.who-list{display:flex;flex-direction:column;gap:8px}
+.who-list button{flex-direction:row!important;align-items:center!important;gap:12px}
+.who-list .nm{flex:1;display:flex;flex-direction:column}
+.who-list .nm span{font-size:13px;color:var(--muted)}
+.who-list svg{color:var(--green);stroke-width:2.6}
+.av{width:36px;height:36px;border-radius:18px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}
+.seg button.own{font-size:14px;padding:0 2px}
+.seg button.own.on{background:var(--card);color:var(--ink)}
+.tabs{display:flex;gap:6px;overflow-x:auto}
+.tabs button{flex:1 0 auto;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:14px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--orange)}
+.dot.read{background:#2E8A6E} .dot.reading{background:#4C7FC4}
+.wr{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 14px;border-bottom:1px solid #F0EEE9;font-size:15px}
+.wr:last-child{border-bottom:none}
+.chip-btn{display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--green);background:var(--card);color:var(--green);font-size:14px;font-weight:600;align-self:flex-start}
+.chip-btn svg{width:18px;height:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:15px}
+.chip.ct{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.chip.ca{background:var(--blue-bg);border-color:var(--blue);color:var(--blue);font-weight:600}
+.ocr-top{display:flex;gap:12px;align-items:center}
+.qr-card{background:var(--card);border-radius:16px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px}
+#qr{width:190px;height:190px} #qr svg{width:100%;height:100%}
+.qr-card .code{font-size:19px;font-weight:700;letter-spacing:1px}
+.frame.square{aspect-ratio:1/1;width:56%}
+.row-btn.row{flex-direction:row;align-items:center;gap:12px;min-height:56px}
+.row-btn.row .t{flex:1}
+.banner.ok b,.banner.no b,.banner.maybe b,.banner.wait b{display:block}
+#sync-box .banner{margin-bottom:4px}
+.who-list .av{color:#fff;font-size:15px;font-weight:700}
