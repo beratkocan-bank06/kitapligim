@@ -1,5 +1,5 @@
 self.KITAPLIGIM_FIREBASE = {
-  apiKey: "BURAYA",
+  apiKey: "AIzaSyCI-IONCqu9sgQ4BnQJsScxowEPRxxhvhs",
   authDomain: "kitapligim-54df2.firebaseapp.com",
   projectId: "kitapligim-54df2",
   storageBucket: "kitapligim-54df2.firebasestorage.app",
