@@ -1,54 +1,77 @@
-/* Kitaplığım – kamera ile barkod okuma (yerleşik BarcodeDetector varsa o, yoksa ZXing) */
+/* Kitaplığım – kamera ile barkod okuma (yerleşik BarcodeDetector varsa o, yoksa ZXing)
+ * v0.1.1: yalnız EAN-13 (kitap barkodu), çift başlatma koruması, donan kamerayı otomatik yeniden başlatma */
 (function () {
   'use strict';
-  var stream = null, rafId = 0, zxReader = null, running = false;
+  var stream = null, rafId = 0, zxReader = null, running = false, token = 0;
+  var watch = 0, lastT = -1, stallSince = 0, restarts = 0, curVideo = null, curCb = null, onStatus = null;
 
+  function releaseVideo(video) {
+    var s = video && video.srcObject;
+    if (s && s.getTracks) s.getTracks().forEach(function (t) { t.stop(); });
+    if (video) video.srcObject = null;
+  }
   function stop() {
-    running = false;
-    cancelAnimationFrame(rafId);
+    running = false; token++;
+    cancelAnimationFrame(rafId); clearInterval(watch);
     if (zxReader) { try { zxReader.reset(); } catch (e) {} zxReader = null; }
     if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    releaseVideo(curVideo);
   }
+  var CONSTRAINTS = { video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false };
 
-  function startNative(video, onCode) {
-    var det = new self.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] });
-    return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false })
-      .then(function (s) {
-        stream = s; video.srcObject = s;
-        return video.play();
-      }).then(function () {
+  function startNative(video, onCode, my) {
+    var det = new self.BarcodeDetector({ formats: ['ean_13'] });
+    return navigator.mediaDevices.getUserMedia(CONSTRAINTS).then(function (s) {
+      if (my !== token) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = s; video.srcObject = s;
+      return video.play().then(function () {
         var busy = false;
         (function loop() {
-          if (!running) return;
+          if (!running || my !== token) return;
           if (!busy && video.readyState >= 2) {
             busy = true;
             det.detect(video).then(function (codes) {
               busy = false;
-              if (codes && codes.length && running) onCode(codes[0].rawValue);
+              if (codes && codes.length && running && my === token) onCode(codes[0].rawValue);
             }).catch(function () { busy = false; });
           }
           rafId = requestAnimationFrame(loop);
         })();
       });
+    });
+  }
+  function startZxing(video, onCode, my) {
+    var Z = self.ZXing, hints = new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13]);
+    hints.set(Z.DecodeHintType.TRY_HARDER, true);
+    zxReader = new Z.BrowserMultiFormatReader(hints, 200);
+    return zxReader.decodeFromConstraints(CONSTRAINTS, video, function (result) {
+      if (result && running && my === token) onCode(result.getText());
+    });
   }
 
-  function startZxing(video, onCode) {
-    var Z = self.ZXing;
-    var hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A]);
-    hints.set(Z.DecodeHintType.TRY_HARDER, true);
-    zxReader = new Z.BrowserMultiFormatReader(hints, 250);
-    return zxReader.decodeFromConstraints(
-      { video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false },
-      video,
-      function (result) { if (result && running) onCode(result.getText()); }
-    );
+  /* Görüntü 3 sn ilerlemezse (iOS'ta arka plandan dönüşte, kilit ekranında olabiliyor) kamerayı yeniden başlatır. */
+  function startWatchdog(video) {
+    clearInterval(watch); lastT = -1; stallSince = 0;
+    watch = setInterval(function () {
+      if (!running || document.hidden) return;
+      var t = video.currentTime;
+      if (t !== lastT) { lastT = t; stallSince = 0; return; }
+      if (!stallSince) { stallSince = Date.now(); return; }
+      if (Date.now() - stallSince > 3000 && restarts < 5) {
+        restarts++;
+        if (onStatus) onStatus('restart');
+        start(curVideo, curCb, true);
+      }
+    }, 1000);
   }
 
   /** Taramayı başlatır. onCode(text) her okunan barkod için çağrılır. */
-  function start(video, onCode) {
+  function start(video, onCode, isRetry) {
     stop();
-    running = true;
+    if (!isRetry) restarts = 0;
+    running = true; curVideo = video; curCb = onCode;
+    var my = token;
     video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.muted = true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject(new Error('Bu tarayıcı kameraya erişemiyor. Safari ile açın ve uygulamayı https adresinden çalıştırın.'));
@@ -56,13 +79,16 @@
     var p;
     if ('BarcodeDetector' in self) {
       p = self.BarcodeDetector.getSupportedFormats().then(function (f) {
-        return f.indexOf('ean_13') >= 0 ? startNative(video, onCode) : startZxing(video, onCode);
-      }).catch(function () { return startZxing(video, onCode); });
-    } else p = startZxing(video, onCode);
-    return p.catch(function (e) {
+        return f.indexOf('ean_13') >= 0 ? startNative(video, onCode, my) : startZxing(video, onCode, my);
+      }).catch(function () { return startZxing(video, onCode, my); });
+    } else p = startZxing(video, onCode, my);
+    return p.then(function () { if (my === token) startWatchdog(video); }).catch(function (e) {
+      if (my !== token) return;
       stop();
       if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
         throw new Error('Kamera izni verilmedi. Ayarlar › Safari › Kamera bölümünden izin verin.');
+      if (e && (e.name === 'NotReadableError' || e.name === 'AbortError'))
+        throw new Error('Kamera şu an başka bir uygulamada açık. O uygulamayı kapatıp "Kamerayı yeniden başlat"a dokunun.');
       throw new Error('Kamera açılamadı: ' + (e && e.message || e));
     });
   }
@@ -76,5 +102,5 @@
     if (navigator.vibrate) navigator.vibrate(60);
   }
 
-  self.Scanner = { start: start, stop: stop, beep: beep };
+  self.Scanner = { start: start, stop: stop, beep: beep, setStatusHandler: function (f) { onStatus = f; } };
 })();

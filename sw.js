@@ -1,5 +1,5 @@
 /* Kitaplığım – çevrimdışı önbellek */
-var CACHE = 'kitapligim-v0.1.0';
+var CACHE = 'kitapligim-v0.1.1';
 var FILES = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/db.js', 'js/lookup.js', 'js/scanner.js', 'js/app.js',
   'vendor/zxing.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {

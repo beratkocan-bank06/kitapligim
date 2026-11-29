@@ -147,3 +147,5 @@ h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.4px}
 .toast{position:fixed;left:50%;top:calc(var(--safe-t) + 64px);transform:translateX(-50%) translateY(-12px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:30;max-width:88%;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
 @media (min-width:700px){ .view{max-width:620px;margin:0 auto} .dock{max-width:620px;margin:0 auto} }
+.cam-links{position:relative;display:flex;gap:18px}
+.hint{font-size:12px;font-weight:400;color:var(--muted);line-height:1.35}

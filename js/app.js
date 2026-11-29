@@ -1,11 +1,12 @@
 /* Kitaplığım – arayüz */
 (function () {
   'use strict';
-  var C = self.Core, VERSION = '0.1.0';
+  var C = self.Core, VERSION = '0.1.1';
   var S = {
     books: [], filter: 'all', query: '',
     edit: null, editIsNew: false, editFrom: 'list',
     scanMode: 'single', scanBusy: false, lastCode: '', lastCodeAt: 0, result: null,
+    cand: '', candAt: 0, badReads: 0,
     batchStatus: 'unread', batch: [],
     importMode: 'merge', pending: null
   };
@@ -84,7 +85,7 @@
     var h = '<div class="edit-head"><label class="cover-btn">' + coverHtml(b, true) +
       '<small>Kapak çek</small><input type="file" accept="image/*" capture="environment" id="cover-input" hidden></label>' +
       '<div class="fields">' +
-      '<label class="field">Kitap adı<input data-f="title" value="' + esc(b.title) + '" required></label>' +
+      '<label class="field">Kitap adı<input data-f="title" value="' + esc(b.title) + '" required>' + (b.title ? '' : LIVE_TEXT_HINT) + '</label>' +
       '<label class="field">Yazar<input data-f="author" value="' + esc(b.author) + '"></label>' +
       '</div></div>' +
       '<div class="two-col"><label class="field">ISBN<input data-f="isbn" inputmode="numeric" value="' + esc(b.isbn || '') + '" placeholder="isteğe bağlı"></label>' +
@@ -189,7 +190,7 @@
 
   /* ================= TARAMA ================= */
   function startScan(mode) {
-    S.scanMode = mode; S.scanBusy = false; S.result = null; S.lastCode = '';
+    S.scanMode = mode; S.scanBusy = false; S.result = null; S.lastCode = ''; S.cand = ''; S.badReads = 0;
     if (mode === 'batch') S.batch = [];
     $('cam-title').textContent = mode === 'batch' ? 'Toplu tarama' : 'Barkod okut';
     $('cam-hint').textContent = mode === 'batch' ? 'Okunan her barkod bip sesiyle listeye eklenir' : 'Kitabın arkasındaki barkodu çerçeveye getirin';
@@ -203,17 +204,29 @@
   }
   function closeScan() { Scanner.stop(); renderList(); show('v-list'); }
 
-  function onCode(raw) {
+  /** raw: okunan metin. trusted: elle yazılan ISBN (doğrulama okuması gerekmez). */
+  function onCode(raw, trusted) {
     var now = Date.now();
-    if (raw === S.lastCode && now - S.lastCodeAt < 2500) return;
-    S.lastCode = raw; S.lastCodeAt = now;
     var isbn = C.toIsbn13(raw);
     if (!isbn) {
-      $('cam-hint').textContent = 'Bu barkod bir ISBN değil (' + String(raw).slice(0, 16) + '). Kitabın ISBN barkodunu okutun.';
-      $('frame').classList.add('warn');
+      // tek tük yanlış okumalar sessizce yok sayılır; üst üste gelirse yol gösterilir
+      if (++S.badReads >= 4) {
+        $('cam-hint').textContent = 'Barkod net okunamıyor. Telefonu barkoda paralel tutup biraz uzaklaştırın.';
+        $('frame').classList.add('warn');
+      }
+      if (trusted) toast('Geçerli bir ISBN değil');
       return;
     }
+    S.badReads = 0;
+    if (!trusted) {
+      // aynı ISBN art arda iki kez okunmadan kabul edilmez (yanlış okumaya karşı)
+      if (S.cand !== isbn || now - S.candAt > 2000) { S.cand = isbn; S.candAt = now; return; }
+      S.candAt = now;
+    }
+    if (isbn === S.lastCode && now - S.lastCodeAt < 2500) return;
+    S.lastCode = isbn; S.lastCodeAt = now;
     $('frame').classList.remove('warn');
+    $('cam-hint').textContent = S.scanMode === 'batch' ? 'Okunan her barkod bip sesiyle listeye eklenir' : 'Kitabın arkasındaki barkodu çerçeveye getirin';
     if (S.scanMode === 'batch') return onBatchCode(isbn);
     if (S.scanBusy) return;
     S.scanBusy = true; Scanner.beep();
@@ -224,10 +237,11 @@
     var local = C.lookupLocal(S.books, isbn, null);
     if (local.kind === 'exact') { S.result = { isbn: isbn, kind: 'exact', book: local.book }; renderSheet(); return; }
     S.result = { isbn: isbn, kind: 'loading' }; renderSheet();
-    Lookup.lookupIsbn(isbn).then(function (info) {
+    Lookup.lookupIsbn(isbn).then(function (res) {
       if (!S.result || S.result.isbn !== isbn) return;
+      var info = res.info;
       var r = C.lookupLocal(S.books, isbn, info);
-      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, draft: { title: info ? info.title : '', author: info ? info.author : '', status: 'unread' } };
+      S.result = { isbn: isbn, kind: r.kind, book: r.book, info: info || null, lookup: res, draft: { title: info ? info.title : '', author: info ? info.author : '', status: 'unread' } };
       renderSheet();
     });
   }
@@ -254,10 +268,10 @@
     } else {
       var d = r.draft, info = r.info;
       h += '<div class="banner no">' + ICON_NO + '<div><b>Bu kitap kütüphanende yok</b><span>' +
-        (info ? 'Bilgiler ' + esc(info.source || 'internetten') + ' kaynağından geldi, düzeltebilirsin' : (navigator.onLine ? 'İnternette bilgi bulunamadı; adı ve yazarı yazın' : 'İnternet yok; adı ve yazarı yazın veya sonra tamamlayın')) +
+        lookupMsg(r) +
         '</span></div></div>' +
         '<div class="binfo">' + coverHtml(info, false) + '<div class="fields">' +
-        '<label class="field">Kitap adı<input id="d-title" value="' + esc(d.title) + '"></label>' +
+        '<label class="field">Kitap adı<input id="d-title" value="' + esc(d.title) + '">' + (d.title ? '' : LIVE_TEXT_HINT) + '</label>' +
         '<label class="field">Yazar<input id="d-author" value="' + esc(d.author) + '"></label></div></div>' +
         '<div class="muted small">ISBN ' + C.formatIsbn(r.isbn) + (info && info.totalPages ? ' · ' + info.totalPages + ' sayfa' : '') + '</div>' +
         '<div class="lbl">Okuma durumu</div>' + seg(d.status, 'data-draft-status') +
@@ -265,6 +279,14 @@
     }
     sh.innerHTML = h;
   }
+  function lookupMsg(r) {
+    var L = r.lookup || {};
+    if (r.info) return 'Bilgiler ' + esc(r.info.source || 'internetten') + ' kaynağından geldi, düzeltebilirsin';
+    if (L.status === 'notfound') return 'Google Books ve Open Library\'de bu kitabın kaydı yok. Adı ve yazarı yazın.';
+    if (L.status === 'error') return 'Bilgi kaynaklarına ulaşılamadı (' + esc(L.detail || 'bağlantı') + '). Adı ve yazarı yazın; sonra Yedekle › Eksik bilgileri tamamla ile tekrar denenebilir.';
+    return 'İnternet yok. Adı ve yazarı yazın veya sonra tamamlayın.';
+  }
+  var LIVE_TEXT_HINT = '<span class="hint">İpucu: kutuya dokunun, menüden <b>Metni Tara</b>yı seçip kamerayı kapaktaki ada tutun.</span>';
   function bookInfo(b, isbn) {
     return '<div class="binfo">' + coverHtml(b, true) + '<div><div class="t">' + esc(displayTitle(b)) + '</div><div class="a">' + esc(b.author) + '</div>' +
       (isbn ? '<div class="i">ISBN ' + C.formatIsbn(isbn) + '</div>' : '') + (b.shelf ? '<div class="i">Raf: ' + esc(b.shelf) + '</div>' : '') + '</div></div>';
@@ -301,7 +323,8 @@
     save(b).then(function () {
       renderSheet();
       return Lookup.lookupIsbn(isbn);
-    }).then(function (info) {
+    }).then(function (res) {
+      var info = res && res.info;
       if (!info) return;
       var cur = S.books.filter(function (x) { return x.id === b.id; })[0];
       if (!cur) return; // geri alınmış
@@ -425,7 +448,8 @@
       if (i >= todo.length) { toast(fixed + ' / ' + todo.length + ' kitap tamamlandı', 3500); renderSettings(); return; }
       var b = todo[i++];
       $('missing-info').textContent = 'Aranıyor… ' + i + ' / ' + todo.length;
-      Lookup.lookupIsbn(b.isbn).then(function (info) {
+      Lookup.lookupIsbn(b.isbn).then(function (res) {
+        var info = res.info;
         if (!info) return;
         var ch = false;
         ['title', 'author', 'totalPages', 'cover'].forEach(function (k) { if (!b[k] && info[k]) { b[k] = info[k]; ch = true; } });
@@ -448,7 +472,14 @@
       var v = prompt('ISBN numarasını yazın (10 veya 13 hane):');
       if (!v) return;
       if (!C.toIsbn13(v)) { toast('Geçerli bir ISBN değil'); return; }
-      S.lastCode = ''; S.scanBusy = false; onCode(v);
+      S.lastCode = ''; S.scanBusy = false; onCode(v, true);
+    },
+    'restart-cam': function () {
+      $('frame').classList.remove('warn');
+      $('cam-hint').textContent = 'Kamera yeniden başlatılıyor…';
+      Scanner.start($('video'), onCode).then(function () {
+        $('cam-hint').textContent = 'Kitabın arkasındaki barkodu çerçeveye getirin';
+      }).catch(function (e) { $('cam-hint').textContent = e.message; $('frame').classList.add('warn'); });
     },
     'open-menu': function () { $('menu').hidden = false; },
     'close-menu': function () { $('menu').hidden = true; },
@@ -488,6 +519,7 @@
     }
   });
   $('sheet').addEventListener('click', onSheetClick);
+  Scanner.setStatusHandler(function (st) { if (st === 'restart') toast('Kamera donmuştu, yeniden başlatıldı'); });
   $('q').addEventListener('input', function (e) { S.query = e.target.value; renderList(); });
   $('import-file').addEventListener('change', function (e) { if (e.target.files[0]) onImportFile(e.target.files[0]); });
   document.addEventListener('visibilitychange', function () {
