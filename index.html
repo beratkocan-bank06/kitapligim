@@ -170,6 +170,10 @@
         <span class="t">Eksik kitap bilgilerini tamamla</span>
         <span class="s" id="missing-info">İnternetten ad, yazar ve sayfa sayısı aranır</span>
       </button>
+      <button class="row-btn" data-act="match-open">
+        <span class="t">Kitapçıda eşleştir</span>
+        <span class="s" id="match-info">ISBN’i olmayan kitaplar D&amp;R ve Kitapyurdu’nda aranır</span>
+      </button>
     </div>
     <div class="note-box" id="backup-info"></div>
     <p class="muted small center" id="version"></p>
@@ -206,6 +210,12 @@
       <button class="btn-primary grow" data-act="do-import" id="imp-go">Ekle</button>
     </div>
   </div>
+</section>
+
+<!-- RAF EŞLEŞTİRME -->
+<section id="v-match" class="view">
+  <header class="nav"><button class="link" data-act="match-back" id="match-back">‹ Kitaplığım</button></header>
+  <div class="pad flex-col" id="match-body"></div>
 </section>
 
 <!-- MENÜ -->
